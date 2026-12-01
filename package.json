@@ -1,0 +1,26 @@
+{
+  "name": "sekai-ar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.14.0 || >=24"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.test.mjs",
+    "test:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/browser.mjs",
+    "check:concert": "node --disable-warning=ExperimentalWarning --experimental-strip-types tools/check-concert.mjs"
+  },
+  "dependencies": {
+    "three": "0.179.1"
+  },
+  "devDependencies": {
+    "@types/three": "0.179.0",
+    "playwright-core": "1.57.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.0"
+  }
+}
