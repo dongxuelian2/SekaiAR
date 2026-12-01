@@ -1,0 +1,30 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Python and conversion tools
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.blender-cache/
+*.blend1
+
+# Local performance resources and generated packages
+/assets/local/
+/public/concert-assets/
+/artifacts/
+/.cache/
+*.unitypackage
+*.apk
+*.aab
+
+# Local configuration
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
