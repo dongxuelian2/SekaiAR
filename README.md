@@ -6,7 +6,7 @@ An independent desktop player for a single real-time 3D performance. A concert p
 
 **アイディスマイル (IDSMILE) · 25時、ナイトコードで。 × MEIKO**
 
-The first phase targets the complete game-length song from the Secret Distance After Live. The [asset audit](docs/asset-audit.md) records the available references, upstream tooling and missing authorized inputs. The desktop runtime is executable and tested. Full IDSMILE playback and the multi-angle recording are pending a verified, authorized package.
+The first phase targets one complete Nightcord at 25:00 song. IDSMILE from the Secret Distance After Live is the initial reference. The [Nightcord asset index](docs/nightcord-assets.md) tracks candidate songs and the fixed stage imported successfully from an author-published CC0 asset. The [IDSMILE audit](docs/asset-audit.md) records the original Virtual Live investigation. Full concert playback and the multi-angle recording are pending a matched cast, choreography and audio package.
 
 ## Run locally
 
