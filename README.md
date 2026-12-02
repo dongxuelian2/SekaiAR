@@ -1,77 +1,55 @@
 # SekaiAR
 
-An independent, unofficial augmented-reality Virtual Live player inspired by Project SEKAI. Enter a concert by scanning a card, place a persistent stage in space, and watch a real-time 3D performance from a freely moving phone camera.
+An independent desktop player for a single real-time 3D performance. A concert package supplies the fixed stage, animated cast and song. The observer controls the camera throughout playback.
 
 ## First concert
 
-**アイディスマイル (IDSMILE) — Nightcord at 25:00.**
+**ザムザ (Samsa) · Nightcord Hatsune Miku solo**
 
-The first milestone is a complete game-length performance on a fixed stage, prioritizing the availability of original choreography and compatible assets. Hydrangea (ハイドレンジア) is a possible later addition.
+The [Samsa Blender workflow](docs/samsa.md) builds a verified local performance from an author-distributed solo choreography, a fan-made Nightcord model, the composer's instrumental and a fixed CC0 stage. Open the packed Blender file to play the complete performance and freely move the observer. The guide shows how to render and verify the 3:34 multi-angle recording locally. The [Nightcord asset index](docs/nightcord-assets.md) tracks the other routes. The [IDSMILE audit](docs/asset-audit.md) records the original Virtual Live investigation.
 
-The experience is modeled on Virtual Live rather than the edited 3DMV: one continuous stage, independent viewer pose, synchronized characters and music, and no automatic camera cuts.
+## Run locally
 
-## Project scope
+Use Node.js 22.14 or a newer supported LTS release and a WebGL 2 browser.
 
-| Component | First release target |
+```bash
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite. The page reports the expected manifest location until you supply a concert package. See the [package and validation guide](docs/concert-package.md) for the local directory layout, Blender export, preparation and production preview commands.
+
+| Camera | Controls |
 | --- | --- |
-| Performance | One complete song with its verified cast and original choreography |
-| Stage | Stable spatial placement, continuous character positions |
-| Rendering | Real-time skinned 3D meshes, materials, facial animation and lighting |
-| Entry | QR code or image-based concert selection |
-| Viewing | Phone-controlled 6DoF pose, with desktop free-camera preview |
-| Playback | Audio-master clock, loading, play/pause and restart |
-| Delivery | HTTPS web app on supported Android devices |
+| Orbit | Drag left mouse button to rotate, drag right mouse button to pan, scroll to zoom |
+| Fly | Drag to look, use W / A / S / D to move and Q / E to descend or ascend |
+| First person | Drag to look and use W / A / S / D to move at the configured eye height |
+| Views | Front, side, back, near and overhead switch to orbit at that viewpoint |
 
-## Architecture
+Play, pause, seek and restart are driven by the song's media clock. The renderer samples the stage, performer animation and lighting from that clock. Viewer pose is independent of that sampling. The `ViewerPoseSource` interface accepts world-space position and orientation for a future tracking adapter.
 
-```mermaid
-flowchart TD
-  A[Asset audit and import] --> B[Blender / conversion pipeline]
-  B --> C[Concert manifest and glTF assets]
-  C --> D[Live runtime]
-  E[Audio clock] --> D
-  F[QR entry and stage placement] --> G[Viewer pose]
-  G --> H[Three.js renderer]
-  D --> H
+## Verify
+
+```bash
+npm test
+npm run build
+npx playwright-core install chromium
+npm run test:browser
 ```
 
-The initial approach is TypeScript, Vite, Three.js and WebXR. Native Virtual Live assets are preferred when complete and usable; a verified 3DMV animation set can also be adapted to a fixed stage. If web tracking or resource conversion proves unsuitable, evaluate a native Unity/AR Foundation implementation before committing to a platform change.
+Set `CHROMIUM_PATH` to use an existing Chromium executable. Browser tests use a generated skinned mesh, morph track and short WAV to exercise the production bundle. See [verification results](docs/verification.md) for observed coverage.
 
-## Development roadmap
+## Repository layout
 
-1. Audit IDSMILE Virtual Live resources and establish an inventory of actual available assets, formats, dependencies and usage terms.
-2. Reconstruct the performance offline; inspect character tracks and stage continuity from several viewpoints.
-3. Implement a desktop 3D player with synchronized playback and a free camera.
-4. Add QR entry, WebXR placement, tracking-loss handling and mobile performance optimization.
-5. Validate a complete run on a physical phone and prepare a reproducible classroom demonstration.
+| Path | Content |
+| --- | --- |
+| `src/` | Manifest parsing, audio-driven animation, renderer, viewer pose and UI |
+| `tools/check-concert.mjs` | Local package and GLB reference checks |
+| `docs/` | Asset audit, package format and validation results |
+| `assets/local/`, `public/concert-assets/`, `artifacts/` | Local inputs, development media and recordings, ignored by Git |
 
-## Planned layout
-
-```text
-src/                 player, rendering, AR and UI
-tools/               asset inspection and conversion
-concerts/            versioned concert manifests
-assets/local/         locally supplied performance resources (ignored)
-public/concert-assets/ generated deployment assets (ignored)
-docs/                resource audit and implementation notes
-tests/               automated verification
-```
-
-## References
-
-- [sekai-exporter](https://github.com/StarMoe-org/sekai-exporter)
-- [sssekai](https://github.com/mos9527/sssekai)
-- [sssekai_blender_io](https://github.com/mos9527/sssekai_blender_io)
-- [Haruki-3D](https://github.com/Team-Haruki/Haruki-3D)
-- [Three.js](https://threejs.org/)
-- [WebXR Device API](https://immersive-web.github.io/webxr/)
-
-These are research and integration candidates; support for the selected full concert has yet to be verified.
-
-## Status
-
-Project initialization. Resource availability, playback and AR support are not yet validated. Run instructions will accompany the first executable implementation.
+QR entry, mobile AR, spatial tracking and additional songs remain later milestones.
 
 ## Assets and licensing
 
-Project SEKAI characters, music, choreography and game assets belong to their respective rights holders. SekaiAR is an independent fan project. The repository contains original implementation code, manifests and tooling; third-party performance resources are supplied separately according to applicable permissions. Public demonstrations use assets permitted for that purpose.
+Project SEKAI characters, music, choreography and game assets belong to their respective rights holders. SekaiAR is independent and unofficial. Supply performance resources separately under the applicable permissions. The production build contains the player code and styles. Local preview media is staged explicitly after building.
