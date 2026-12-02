@@ -13,13 +13,13 @@ from mathutils import Vector
 SCALE = 0.08
 FPS = 30
 DECK_HEIGHT = 1.6
-VIEW_TARGET = (0, -0.5, 2.5)
+VIEW_TARGET = (0, 0.8, 2.45)
 CAMERA_RIG = (
-    ("Front", (0, -6.9, 3.2), 42),
-    ("Left", (-4.6, -5.1, 3.4), 40),
-    ("Side", (5.2, -1.9, 3.0), 40),
-    ("Back", (2.7, 3.8, 3.5), 34),
-    ("High", (-1.8, -2.4, 6.7), 38),
+    ("Front", (0, -5.8, 3.15), 46),
+    ("Left", (-4.8, -4.5, 3.45), 42),
+    ("Side", (5.7, -1.0, 3.25), 40),
+    ("Back", (2.7, 3.75, 3.5), 32),
+    ("High", (-2.4, -1.8, 7.4), 38),
 )
 REQUIRED_BONES = ("上半身2", "左腕捩", "右腕捩", "左手捩", "右手捩", "左親指0", "右親指0")
 
@@ -155,6 +155,7 @@ def add_sound(scene, audio):
 def author_demo(scene, args, cameras):
     demo = scene.copy()
     demo.name = "Samsa - Multi-angle"
+    demo.use_fake_user = True
     # The demo scene shares the performance objects and owns its camera cuts.
     demo.sequence_editor_clear()
     demo.render.use_sequencer = False

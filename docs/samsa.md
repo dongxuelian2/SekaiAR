@@ -22,7 +22,7 @@ Keep third-party inputs, `.blend` files with packed resources, and the video in 
 
 ## Local preparation
 
-Use Blender 4.5 LTS, 7-Zip with CP932 ZIP support, and FFmpeg. Download the versioned MMD Tools extension ZIP from its [official release page](https://github.com/MMD-Blender/blender_mmd_tools/releases/tag/v4.5.14). Place the ZIP inputs in `assets/local/nightcord/samsa/incoming/`. Put the portable fixed stage in `assets/local/nightcord/stages/` using the stage conversion commands above.
+Use Blender 4.5.17 LTS, 7-Zip with CP932 ZIP support, and FFmpeg. Download the versioned MMD Tools extension ZIP from its [official release page](https://github.com/MMD-Blender/blender_mmd_tools/releases/tag/v4.5.14). Place the ZIP inputs in `assets/local/nightcord/samsa/incoming/`. Put the portable fixed stage in `assets/local/nightcord/stages/` using the stage conversion commands above.
 
 Run these commands from the repository root with UTF-8 paths. Depending on the 7-Zip installation, use `7z` or `7zz`.
 
@@ -54,7 +54,7 @@ blender --background --factory-startup --python-exit-code 1 \
   --demo-output "$samsa/render/Samsa-silent.mp4"
 ```
 
-Open `Samsa.blend` in Blender and select **Samsa - Free view**. Use Space to play and pause, Shift-Left to return to frame 1, and the timeline to seek. Drag with the middle mouse button to orbit, Shift-middle mouse to pan, and scroll to zoom. The five preset cameras in **Samsa - Multi-angle** have their own sequenced cuts. Frame 1 is time zero in both scenes at 30 fps.
+Open `Samsa.blend` in Blender and select **Samsa - Free view**. Use Space to play and pause and Shift-Left to return to frame 1. Choose **View → Frame Scene Range** from the timeline to show the full range for seeking. Drag with the middle mouse button to orbit, Shift-middle mouse to pan, and scroll to zoom. The five preset cameras in **Samsa - Multi-angle** have their own sequenced cuts. Frame 1 is time zero in both scenes at 30 fps. MMD Tools is needed to build the project. The saved project packs the soundtrack and textures for playback.
 
 ### Recording
 
@@ -74,12 +74,17 @@ ffprobe -v error -show_entries stream=codec_type,duration,nb_frames,width,height
   -show_entries format=duration "$samsa/render/Samsa-multi-angle.mp4"
 ```
 
-The requested render range includes the VMD's last frame at 214.8 seconds. FFmpeg pads the motion's final seconds with silence and leaves the music at its original speed. Keep the credits in any use where the applicable terms require them.
+The render includes the VMD's last frame at 214.8 seconds. FFmpeg pads the motion's final seconds with silence and leaves the music at its original speed. Keep the credits in any use where the applicable terms require them.
+
+The local outputs are `assets/local/nightcord/samsa/Samsa.blend` and `assets/local/nightcord/samsa/render/Samsa-multi-angle.mp4`. The recording uses five camera positions in eight shots. The companion `Samsa-credits.txt` records the creators and source links.
 
 ## Verification
 
 - Blender 4.5.17 LTS on Windows imported all 25 stage meshes and rendered the fixed set from the front, left, side, back and overhead in Eevee. The physical deck measures approximately 16.1 × 10.05 m and its surface is 1.60 m high.
-- The actual VMD contains 196,759 bone keys through VMD frame 6444 and 2,996 morph keys through frame 6310. A normalized name comparison with the original PMX matches 196,661 bone keys and 2,967 morph keys. This check measures name coverage.
-- FFprobe measured the actual WAV at 212.479 seconds, 48 kHz, stereo, 24-bit PCM. Blender imported it at frame 1 with audio synchronization, reported the last soundtrack frame as 6374 and packed the WAV. Evaluation at each separate recording marker selected its assigned camera.
-- An eight-frame render of the fixed set verified Blender's MP4 output and FFmpeg's attachment of the actual soundtrack.
-- End-to-end model and VMD import, evaluated poses and expressions, full playback, and the recording are pending the local MMD Tools extension.
+- MMD Tools 4.5.14 imported the PMX and VMD into a saved Blender project with body animation through frame 6445 and shape-key animation through frame 6311. The source VMD has 196,759 bone keys and 2,996 morph keys. The normalized name comparison matched 196,661 bone keys and 2,967 morph keys. Missing channels reported by the importer have one key each, with three hair channels that have two keys each.
+- Evaluated all 6,445 frames in Blender. The tracked head, neck, wrists and ankles stayed inside the active recording shot and rays from the camera to these landmarks cleared the stage geometry. A separate check projected the full skinned mesh on 440 frames, including every cut, and found no vertices outside their shots. The body's center moved at most 0.063 m between adjacent frames. Eyelid and vowel shape keys changed during the performance.
+- FFprobe measured the WAV at 212.479 seconds, 48 kHz, stereo, 24-bit PCM. The packed Blender strip starts at frame 1 with audio synchronization and covers frames 1–6374. The uncut viewport retained an independently selected camera throughout the full frame evaluation.
+- On Windows, Blender's material-preview viewport played through the full timeline and looped while retaining the observer's view. Tested rotation, side and top views, panning and zooming during playback, then paused, sought to frame 4283 and returned to frame 1.
+- A clean Blender 4.5.17 profile without MMD Tools reopened the packed project and evaluated the same bone transforms and shape-key values at 11 representative frames.
+- The 1280 × 720 H.264 recording contains 6,445 consecutive frame timestamps at 30 fps and runs for 214.833 seconds. Both video and stereo AAC start at zero. Both streams decoded end to end, and the black-frame interval detector found none. Reviewed an actual rendered frame from each of the eight shots.
+- The published WAV and decoded AAC had zero measured lag at 4, 103 and 202 seconds at 0.333 ms measurement resolution. Waveform correlation exceeded 0.9995 at each point. The motion and soundtrack retained their original timing, including the silent motion tail after the full 212.479-second instrumental.

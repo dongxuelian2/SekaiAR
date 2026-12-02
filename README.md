@@ -6,7 +6,7 @@ An independent desktop player for a single real-time 3D performance. A concert p
 
 **ザムザ (Samsa) · Nightcord Hatsune Miku solo**
 
-The [Samsa Blender workflow](docs/samsa.md) assembles a local scene from an author-distributed solo choreography, a fan-made Nightcord model, the composer's instrumental and a fixed CC0 stage. The stage and soundtrack have been verified in Blender. Full scene playback and the recording still require the MMD Tools import check. The [Nightcord asset index](docs/nightcord-assets.md) tracks the other routes. The [IDSMILE audit](docs/asset-audit.md) records the original Virtual Live investigation.
+The [Samsa Blender workflow](docs/samsa.md) builds a verified local performance from an author-distributed solo choreography, a fan-made Nightcord model, the composer's instrumental and a fixed CC0 stage. Open the packed Blender file to play the complete performance and freely move the observer. The guide shows how to render and verify the 3:34 multi-angle recording locally. The [Nightcord asset index](docs/nightcord-assets.md) tracks the other routes. The [IDSMILE audit](docs/asset-audit.md) records the original Virtual Live investigation.
 
 ## Run locally
 
