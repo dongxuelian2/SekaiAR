@@ -141,13 +141,13 @@ def make_rig(model, body, head, transform):
     return rig, layout, hair
 
 
-def convert_texture(image):
+def convert_texture(image, max_side):
     if image is None:
         return None
     width, height = image.size
     if min(width, height) == 0:
         raise RuntimeError(f"Missing texture: {image.filepath}")
-    target = tuple(2 ** min(10, round(math.log2(i))) for i in (width, height))
+    target = tuple(2 ** min(int(math.log2(max_side)), round(math.log2(i))) for i in (width, height))
     if target != (width, height):
         image.scale(*target)
     image.file_format = "PNG"
@@ -155,7 +155,7 @@ def convert_texture(image):
     return image
 
 
-def texture_material(name, image, alpha):
+def texture_material(name, image, alpha, max_side):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     graph = mat.node_tree
@@ -165,7 +165,7 @@ def texture_material(name, image, alpha):
     shader.inputs["Specular IOR Level"].default_value = .18
     if image:
         texture = graph.nodes.new("ShaderNodeTexImage")
-        texture.image = convert_texture(image)
+        texture.image = convert_texture(image, max_side)
         graph.links.new(texture.outputs["Color"], shader.inputs["Base Color"])
         graph.links.new(texture.outputs["Color"], shader.inputs["Emission Color"])
         shader.inputs["Emission Strength"].default_value = .32
@@ -175,7 +175,7 @@ def texture_material(name, image, alpha):
     return mat
 
 
-def materials_for(model, meshes):
+def materials_for(model, meshes, texture_side):
     converted = {}
     table = {}
     ids = {mat for obj in meshes for mat in obj.data.materials if mat}
@@ -193,7 +193,7 @@ def materials_for(model, meshes):
             model != "miku" and not any(token in label for token in ("_hair","_acc","_bdy")))
         key = (image, alpha)
         if key not in converted:
-            converted[key] = texture_material(f"{model}_surface_{len(converted)+1}", image, alpha)
+            converted[key] = texture_material(f"{model}_surface_{len(converted)+1}", image, alpha, texture_side)
         table[old] = (converted[key], is_face, label)
     return table
 
@@ -242,12 +242,16 @@ class MeshParts:
     def __init__(self):
         self.coords, self.faces, self.uv, self.weights, self.shapes = [], [], [], [], []
         self.labels, self.slots = [], []
+        self.normals = []
 
-    def append(self, obj, table, transform, remap, face, key_blocks):
+    def append(self, obj, table, transform, remap, face, key_blocks, preserve_normals):
         matrix = transform @ obj.matrix_world
         data = obj.data
         shape_set = [(role, key_blocks[name]) for role,name in MIKU_HEAD_KEYS.items()] if key_blocks and face else []
         uv_layer = data.uv_layers.active
+        if preserve_normals:
+            normal_layer = data.corner_normals
+            normal_transform = matrix.to_3x3().inverted().transposed()
         seen = {}
         for polygon in data.polygons:
             material = table.get(data.materials[polygon.material_index])
@@ -275,6 +279,8 @@ class MeshParts:
                     self.shapes.append({role:matrix@block.data[vertex_id].co for role,block in shape_set})
                 face_indices.append(seen[vertex_id])
                 self.uv.append(tuple(uv_layer.data[loop_id].uv) if uv_layer else (0,0))
+                if preserve_normals:
+                    self.normals.append(tuple((normal_transform @ normal_layer[loop_id].vector).normalized()))
             self.faces.append((face_indices,self.slots.index(converted)))
 
     def finish(self, rig, label, model):
@@ -290,6 +296,8 @@ class MeshParts:
         for polygon, (_,material) in zip(data.polygons,self.faces):
             polygon.material_index = material
             polygon.use_smooth = True
+        if self.normals:
+            data.normals_split_custom_set(self.normals)
         groups = {role:obj.vertex_groups.new(name=f"{model}_{role}") for role in
                   sorted({role for pairs in self.weights for role,_ in pairs})}
         for i,pairs in enumerate(self.weights):
@@ -357,7 +365,7 @@ def add_face_motion(model, face, obj):
                     key.data[i].co.z += .19*abs(dx)*strength
 
 
-def make_performer(model, input_path, source_rig, source_mesh):
+def make_performer(model, input_path, source_rig, source_mesh, high_detail=False):
     if model == "miku":
         body, head = source_rig, source_rig
         meshes = [source_mesh]
@@ -373,14 +381,14 @@ def make_performer(model, input_path, source_rig, source_mesh):
         floor = min(v.z for v in bounds)
         transform = Matrix.Scale(1.59,4) @ Matrix.Translation((0,0,-floor))
     rig, layout, hair = make_rig(model,body,head,transform)
-    table = materials_for(model,meshes)
+    table = materials_for(model,meshes,2048 if high_detail else 1024)
     body_parts, face_parts = MeshParts(), MeshParts()
     for obj in meshes:
         bones = (head if obj.parent == head else body).data.bones
         remap = rig_weights(model,bones,[g.name for g in obj.vertex_groups],layout,hair)
         key_blocks = obj.data.shape_keys.key_blocks if obj.data.shape_keys else None
-        body_parts.append(obj,table,transform,remap,False,key_blocks)
-        face_parts.append(obj,table,transform,remap,True,key_blocks)
+        body_parts.append(obj,table,transform,remap,False,key_blocks,high_detail)
+        face_parts.append(obj,table,transform,remap,True,key_blocks,high_detail)
     body_obj, face_obj = body_parts.finish(rig,"body",model), face_parts.finish(rig,"face",model)
     add_face_motion(model,face_parts,face_obj)
     if model == "miku":
@@ -388,7 +396,8 @@ def make_performer(model, input_path, source_rig, source_mesh):
         simplify = body_obj.modifiers.new("Mobile body LOD","DECIMATE")
         face_obj.data.calc_loop_triangles()
         body_obj.data.calc_loop_triangles()
-        available = 45_000-len(face_obj.data.loop_triangles)
+        triangle_budget = 49_500 if high_detail else 45_000
+        available = triangle_budget-len(face_obj.data.loop_triangles)
         simplify.ratio = min(1,available/len(body_obj.data.loop_triangles))
         simplify.use_collapse_triangulate = True
         bpy.ops.object.modifier_move_up(modifier=simplify.name)

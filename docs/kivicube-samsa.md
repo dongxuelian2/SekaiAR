@@ -1,5 +1,7 @@
 # 《ザムザ》Kivicube 课堂场景
 
+最终人声版与精修数据见 [第二阶段交付结果](phase-2-finishing.md#课堂交付结果)。课堂导入使用 [人声版配置表](kivicube-samsa-setup.md)。下文记录原伴奏版的基线与素材来源。
+
 ## 已生成的本地素材
 
 输出目录为 `assets/local/nightcord/samsa/kivicube/`。

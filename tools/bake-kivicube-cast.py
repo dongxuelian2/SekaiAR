@@ -34,6 +34,7 @@ def arguments():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--cache", type=Path, help="Optional local evaluated motion cache.")
     parser.add_argument("--only", choices=[model for model,*_ in CAST])
+    parser.add_argument("--high-detail", action="store_true", help="Write a local source-normal reference with larger texture and triangle limits.")
     return parser.parse_args(sys.argv[sys.argv.index("--")+1:])
 
 
@@ -327,7 +328,7 @@ def main():
         model,x,y,_,_ = spec
         if args.only and model!=args.only:
             continue
-        rig,body,face,_,_ = make_performer(model,args.cast/model,orig_rig,orig_mesh)
+        rig,body,face,_,_ = make_performer(model,args.cast/model,orig_rig,orig_mesh,args.high_detail)
         bake(rig,body,face,motion,index,spec)
         clip = export_actor(clean,args.output/f"{model}.glb",rig,(body,face),model)
         rows.append({"file":f"{model}.glb","clip":clip,"position":[x,DECK,-y]})
