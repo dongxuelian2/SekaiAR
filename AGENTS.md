@@ -1,31 +1,22 @@
 # Agent instructions
 
-## Objective
+## Current objective: classroom AR Live
 
-Deliver a working single-song AR Virtual Live for IDSMILE (Nightcord at 25:00). Treat the classroom demonstration as the first release. Preserve the original choreography and a continuous, fixed stage; the viewer controls the camera. Hydrangea and additional songs are deferred until the first concert works.
+Use the completed Samsa (ザムザ) Blender performance from PR #1 as the source for a working phone AR demonstration. The current arrangement is Nightcord Hatsune Miku solo, with independent choreography and instrumental audio. This is a non-commercial classroom project. Keep the original goal of five performers as a follow-up; do not make it a prerequisite for the first end-to-end AR demo.
 
-## Work order
-
-1. Start with an actual asset audit. Inspect upstream documentation and available sample data, identify song and live-event identifiers from evidence, and establish whether original Virtual Live motion, cast, audio, stage and timeline are obtainable in usable formats. Record exact sources, versions, conversion results, missing dependencies and usage permissions in docs/asset-audit.md.
-2. Prefer a complete native Virtual Live performance. If unavailable, inspect the original 3DMV animation tracks for spatial continuity and adapt them to a fixed stage. Verify the complete performance from multiple viewpoints. Do not invent song IDs, asset paths, cast, timing, or claims of compatibility.
-3. Build a desktop free-camera player first, then integrate mobile AR. Use a single audio-derived playback clock for all animation, facial expressions and stage events. Keep camera pose independent of choreography.
-4. Implement actual QR or image entry, explicit stage placement, 6DoF tracking, tracking-loss recovery, and reset. QR decoding selects the concert; it is not a world-tracking system. Once placed, the stage should remain anchored without a continuously visible card where supported.
-5. Validate on physical Android hardware and record evidence. Keep a non-AR desktop preview for debugging; do not describe orientation-only fallback as 6DoF AR.
+Read [the phase 2 implementation brief](docs/phase-2-ar.md), [Samsa workflow](docs/samsa.md), and [concert package](docs/concert-package.md) before changing code. Use the existing local Blender project and input archives instead of restarting asset discovery.
 
 ## Engineering
 
-- Start with TypeScript, Vite, Three.js and WebXR; use Blender or documented conversion tools offline. Reassess platform choice against measured constraints.
-- Keep conversion tools, concert data, rendering, playback, tracking and UI separate. Use a versioned manifest with asset references, coordinate conventions, units, animation bindings, time offsets and provenance.
-- Prefer Linux-compatible, reproducible CLI workflows and pinned dependencies. Provide Bash/POSIX commands and document external requirements.
-- Keep local game assets and generated restricted media outside Git. Do not commit credentials, keys, original game packages, or unlicensed third-party media. Record actual permissions and use authorized inputs for public distribution.
-- Use small synthetic or appropriately licensed fixtures for tests. Missing concert assets should produce an actionable error; a fixture is not the completed concert.
-- Optimize mobile loading, texture size, animation overhead and render resolution using profiling. Target sustained 30 FPS or better and audio/animation error within 50 ms where measurable.
-- Verify glTF validity, manifest schema, playback seek/restart, camera independence, coordinate transforms and tracking state transitions. Test the production build and document hardware/browser used for real-device checks.
-- Do not claim playback, visual fidelity, frame rate, synchronization or hardware compatibility without corresponding verification.
-- Keep README aligned with actual implementation. Use concise engineering language; document concrete limitations once rather than repeating disclaimers.
+- Reuse the existing TypeScript/Vite/Three.js player where practical. Choose a supported image-tracking or native AR route based on actual device tests. Keep tracking, rendering, animation and audio independently testable.
+- Bake evaluated bone and facial animation, including necessary constraints, into a portable format. Compare the result with the actual Blender performance, not just a synthetic fixture.
+- Use an audio-derived clock, stable stage coordinate frame, and physical-device camera pose. Never substitute an edited video or orientation-only sensor for spatial tracking.
+- Keep commands Linux-compatible, dependencies pinned, and setup reproducible. Use Bash/POSIX instructions where possible; document Windows-specific steps only when needed.
+- Keep third-party assets, generated performance packages, credentials and recordings out of Git. Check applicable asset terms for the proposed interactive local classroom use, credit creators, and avoid unauthorized redistribution.
+- Maintain the desktop free-camera preview and existing tests. Provide meaningful error messages for missing assets and unsupported devices.
+- Use actual measurements for performance, synchronization and tracking stability. Do not claim hardware validation if unavailable.
+- Keep README and verification notes consistent with the current concert. State concrete limitations once.
 
 ## Acceptance
 
-The first release is complete when the selected full game-length song plays with the verified original cast and choreography on a fixed, continuous 3D stage; the user can scan an entry code, place the stage, walk around it using phone tracking, and restart the performance. Desktop preview, reproducible setup and measured device validation are included.
-
-If a required asset or capability is missing, document the blocker and evidence rather than silently replacing it with a generic dance or claiming completion.
+See docs/phase-2-ar.md. The priority is an actual complete song on a phone, recognized from a printable Nightcord stage marker, with a stable 3D stage and physical viewpoint changes. A generic AR placeholder or a Blender-only demonstration does not complete this phase.
