@@ -1,6 +1,6 @@
 # Nightcord at 25:00 performance assets
 
-This follow-up considers any Nightcord at 25:00 song with an obtainable complete performance. The fixed stage below has been downloaded, converted, validated and imported. A matched cast, complete original choreography and playable Nightcord audio with suitable terms remain outstanding.
+The selected [Samsa arrangement](samsa.md) uses an author-distributed solo choreography, a fan-made Nightcord Hatsune Miku model and the composer's full instrumental. This index records the validated fixed stage and other resources considered for the performance.
 
 ## Verified fixed stage
 
@@ -60,7 +60,7 @@ JS
 
 | Song | Asset evidence | Remaining gap |
 | --- | --- | --- |
-| ザムザ (Samsa) | Official game-size 3DMV, plus mobiusP's downloadable optical motion capture of ひかる's independent choreography | Official group motion and the matching licensed Nightcord cut. [Official 3DMV](https://www.youtube.com/watch?v=N9PnTzC20D0) · [Choreographer's performance](https://www.youtube.com/watch?v=GsBRKHNicnw) · [Motion archive](https://bowlroll.net/file/309776) |
+| ザムザ (Samsa) | mobiusP's optical motion capture of ひかる's independent solo choreography, the REMmaple model and teniwoha's instrumental are present locally | The PMX and VMD still require a combined Blender import and playback check. [Samsa workflow](samsa.md) · [Choreographer's performance](https://www.youtube.com/watch?v=GsBRKHNicnw) · [Motion archive](https://bowlroll.net/file/309776) |
 | フォニイ (Phony) | 2025 official 3DMV and an earlier MMD motion by 粉ふきスティック used in a fan performance with Mafuyu and Ena | The existing fan track predates the official 3DMV. The original group motion and corresponding playable audio are unverified. [Official 3DMV](https://www.youtube.com/watch?v=afQcg8qOESQ) · [Earlier motion release](https://www.nicovideo.jp/watch/sm39222794) |
 | ロウワー (Lower) | Published Nightcord single and 午前's duet VMD crediting 鷹文 and なよは | The duet uses its credited independent choreography. The playable Nightcord cut for a matched performance remains outstanding. [SEGA release](https://www.sega.jp/topics/detail/230412_1/) · [Duet distribution](https://www.nicovideo.jp/watch/sm41027665) |
 | 愛して愛して愛して | Bilibili release description credits the game animation and an MMD conversion. It reserves rights to SEGA/Craft Egg and expressly forbids public display. | The post does not grant production and display permission for the original motion. [Distribution description](https://www.bilibili.com/video/BV1qU4y1q727/) |
@@ -75,7 +75,7 @@ Searches also covered ビターチョコデコレーション, トリコロー�
 | つなまよ | Ena and Mafuyu, BowlRoll ZIPs | Ena's author page and download button loaded in Chrome. Windows browser control stopped when it could not verify the active URL, before receiving the archive. Mafuyu has a separate author listing. Package terms and local import remain unverified. [Ena](https://bowlroll.net/file/261078) · [Mafuyu](https://bowlroll.net/file/262990) |
 | とりけら | Mizuki, MMD | The author publishes Japanese rules and a keyed download. The author prohibits redistribution and limits use to non-commercial work. Import and exact proposed use still require the readme. [Author's rules](https://tori-kera.blogspot.com/2021/06/mmd.html) |
 | 雪矢 | Kanade, fan-made MMD | The author describes making the model from scratch and distributes it on a limited basis. An eligible local archive remains outstanding. [Author's note](https://note.com/aquarius_yky8322/n/nf752f75814a2) · [Limited distribution post](https://www.nicovideo.jp/watch/sm40441199) |
-| REMmaple | Nightcord Miku, fan-made MMD ZIP | Piapro lists non-commercial use and attribution under the applicable PCL. Its download requires login. BowlRoll lists a download key. No model bytes were acquired. [Piapro release](https://piapro.jp/t/OIE7) · [BowlRoll release](https://bowlroll.net/file/323856) |
+| REMmaple | Nightcord Miku, fan-made MMD ZIP | The original ZIP is available locally. The bundled terms permit use in non-commercial video production with attribution under the applicable PCL. [Samsa workflow](samsa.md) · [Piapro release](https://piapro.jp/t/OIE7) · [BowlRoll release](https://bowlroll.net/file/323856) |
 | xephiloth | Nightcord Miku, VRoid VRM ZIP | The published free download returned the BOOTH login page. The author allows individual use and forbids broadcast, re-upload and commercial use. [BOOTH release](https://booth.pm/ja/items/3112706) |
 
-A downloaded album or a streamed MV establishes a music source, with separate terms governing use in an interactive scene and a recording. The current workspace has no verified combination of cast models, original complete choreography and compatible audio. No performance playback or multi-angle video was produced in this pass. [Project SEKAI guidelines](https://pjsekai.sega.jp/guideline/index.html)
+The [Samsa workflow](samsa.md) records the actual input archives, asset terms and playback verification status. Refer to the separate game guidelines for use of Project SEKAI material. [Project SEKAI guidelines](https://pjsekai.sega.jp/guideline/index.html)

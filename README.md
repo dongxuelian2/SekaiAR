@@ -4,9 +4,9 @@ An independent desktop player for a single real-time 3D performance. A concert p
 
 ## First concert
 
-**アイディスマイル (IDSMILE) · 25時、ナイトコードで。 × MEIKO**
+**ザムザ (Samsa) · Nightcord Hatsune Miku solo**
 
-The first phase targets one complete Nightcord at 25:00 song. IDSMILE from the Secret Distance After Live is the initial reference. The [Nightcord asset index](docs/nightcord-assets.md) tracks candidate songs and the fixed stage imported successfully from an author-published CC0 asset. The [IDSMILE audit](docs/asset-audit.md) records the original Virtual Live investigation. Full concert playback and the multi-angle recording are pending a matched cast, choreography and audio package.
+The [Samsa Blender workflow](docs/samsa.md) assembles a local scene from an author-distributed solo choreography, a fan-made Nightcord model, the composer's instrumental and a fixed CC0 stage. The stage and soundtrack have been verified in Blender. Full scene playback and the recording still require the MMD Tools import check. The [Nightcord asset index](docs/nightcord-assets.md) tracks the other routes. The [IDSMILE audit](docs/asset-audit.md) records the original Virtual Live investigation.
 
 ## Run locally
 
