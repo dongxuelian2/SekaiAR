@@ -1,37 +1,35 @@
-# Phase 2 — Samsa AR Live
+# Phase 2 — Five-performer Kivicube AR Live
 
-## Deliverable
+## Target
 
-A non-commercial classroom demonstration: open the phone app/page, point its camera at a printable Nightcord-themed stage marker, and see a fixed miniature stage with the actual Samsa 3D performance from PR #1. Move the phone to inspect the stage from different angles while the song and dance continue. The existing solo is the minimum viable cast; additional members and vocal audio are optional after the core demo succeeds.
+A non-commercial classroom assignment using the confirmed platform Kivicube (AR扫呀扫). WeChat scans the published scene experience code; the phone then recognizes a printable Nightcord stage image and displays the five animated 3D characters on a fixed miniature stage. The observer moves the phone to change viewpoint. Do not develop a custom WebXR, MindAR or mini-program implementation.
 
-## 1. Convert the existing performance
+## 1. Assemble the full cast
 
-- Start from the local `assets/local/nightcord/samsa/Samsa.blend` and documented inputs. Preserve the existing motion, facial animation, model appearance, stage and audio. No new asset search unless a specific required input is missing or its terms preclude this use.
-- Implement a reproducible Blender export/bake script for evaluated bone transforms, constraints, root motion and shape keys; handle any secondary motion actually present in the source. Export a portable stage and actor package (GLB preferred), with embedded compatible textures and a generated manifest.
-- Resolve Blender Z-up to glTF Y-up and stage scale/origin in one place. Check skinned meshes, materials, motion continuity, lip/face tracks and key poses against the original scene.
-- Resolve the current audio/motion duration mismatch explicitly: the instrumental is 212.479 s while the last video frame is at approximately 214.8 s. Preserve source timing; if padding the audio for the silent tail, document it and measure the output. Do not stretch the song.
-- Use a Samsa package path instead of hard-coded IDSMILE metadata. Load and play the actual full concert in the existing desktop browser player before integrating AR.
+- Reuse PR #1's local Samsa.blend, Nightcord Miku, Samsa VMD, stage and audio. Obtain Kanade Yoisaki, Mafuyu Asahina, Ena Shinonome and Mizuki Akiyama models, prioritizing local archives and author-distributed non-commercial-compatible resources listed in docs/nightcord-assets.md.
+- Retarget the complete choreography to each model, validate bone/IK mapping, hands, face and root motion. The existing motion is Hikaru's solo choreography, not official group choreography. Adapt it into a coherent five-person formation with appropriate spacing and deliberately authored offsets or formation changes if needed; do not claim official group motion. Check collisions, stage bounds and visual continuity throughout the song.
+- Keep the entire song and stable stage. Prefer a compatible vocal track if available; the existing full instrumental is an acceptable baseline. Preserve timing and handle the known 212.479 s audio / approximately 214.8 s motion tail explicitly without stretching.
+- The assignment is non-commercial and educational; do not solicit commercial-use declarations or repeated confirmation. Check the actual model/motion terms for interactive use and upload to a third-party platform, choose compatible alternatives where needed, and credit creators.
 
-## 2. Printable stage marker and AR
+## 2. Export Kivicube-ready resources
 
-- Create a printable A4 stage card with the Nightcord identity/mark (use an authorized logo supplied locally or an original Nightcord-inspired design), asymmetric feature-rich tracking artwork and a clearly defined stage footprint/front. Provide the actual image target and printable file. The artwork is the placement target, not merely a URL QR code. A separate QR may open the app.
-- Prefer image-target pose tracking (e.g. MindAR) for an immediately usable tabletop demonstration. Evaluate WebXR world tracking or native AR if the target hardware supports reliable persistent anchoring after the card leaves view. Do not assume the two camera systems can run concurrently.
-- Automatically place the stage at the detected target with a calibrated physical size. Keep camera image visible outside the rendered stage. Stage and actors share the same transform; camera changes never alter choreography. No forced camera cuts.
-- Preload resources; provide a single clear user gesture to enable camera/audio as required by mobile browser policies, then start on successful target acquisition. Prevent repeated triggering; provide restart and a minimal tracking status. Define and test tracking-loss behavior. If using marker-only tracking, make the visibility requirement explicit and avoid claiming off-marker persistence.
-- Prioritize an attractive, legible tabletop result and stable pose over extra menus. Use the current stage or a simplified compatible stage if mobile profiling requires it.
+- Produce separate self-contained GLB files for the five actors and stage, plus a single MP3 audio file. Prefer one complete synchronized animation clip per actor with common start and duration; include a scene placement table with consistent origin, scale, rotation and units. A combined GLB may be tested only if it fits the limits and works reliably.
+- Bake evaluated deformation, constraints, root motion and supported morph tracks. Reduce rigs using weight remapping and evaluated-transform baking; verify key poses and full motion against Blender after reduction. Retain recognizable appearance.
+- Official [model specifications](https://www.kivicube.com/docs/zh/manual/ar-asset-creation-guide/3d-model/3d-model-specifications): base account 30 MB/model (aim <=10 MB); <=100 bones/model and <=200 bones/scene (aim <=40 per actor including any parent bones); <=50,000 triangles/model and <=200,000 triangles/scene including the stage; <=10 meshes/model and <=50/scene; <=50 morphs/model and <=100/scene; <=40 materials and <=40 textures/scene; <=40 animation clips/scene. Aim for lower totals and 30 fps animation. Account for actual skin joint counts, not just deform-bone names. Verify the current platform specifications before export.
+- Use unique ASCII names, no animated root bone (use an unanimated parent where needed), positive scales, <=4 bone influences per vertex, compatible PBR/unlit materials, embedded PNG/JPEG textures (<=2048), and no unsupported KHR_texture_basisu. Simplify stage and textures as needed to meet the aggregate budget. Validate the exported GLBs, count actual geometry/joints/morphs/materials and inspect full playback.
+- MP3 should fit the base account's 10 MB audio limit; provide a measured resource budget report. Keep all third-party models, audio and derived assets in ignored local output directories, not Git.
 
-## 3. Device delivery and validation
+## 3. Marker and platform setup
 
-- Run the real concert from the intended phone over HTTPS or another supported secure context. Provide reproducible LAN/HTTPS instructions. Keep local third-party assets out of public deployments unless their use and distribution terms permit it; record credits.
-- Test from front, side, close and overhead viewpoints, at realistic lighting and angles. Verify full playback, stable relative placement, tracking recovery, reset, and audio/animation alignment. Target 30 FPS on the test phone; report measured frame rate and device/browser, not just desktop FPS.
-- Retain desktop free-camera mode, production build and automated tests. Add conversion and marker transform checks with suitable fixtures.
-- Deliver a complete real-device screen recording showing scan, stage appearance, ongoing performance and viewpoint changes; include a full-song run result and the local recording path. If no physical phone is available, provide exact launch/test steps and explicitly identify the untested portions.
+- Deliver a feature-rich asymmetric Nightcord-themed stage marker PNG/JPEG (<=5 MB) and an A4 print-ready version, with clear front and stage footprint. Use an available authorized logo or an original themed design. The recognition image is separate from the Kivicube-generated experience code.
+- Create an image AR scene in Kivicube, import actual assets and position the stage and five actors according to the placement table. Use the platform's image pose tracking, not orientation-only camera control.
+- Configure all five animation clips and the single audio track to begin from the same recognition event, not independently timed scene-load shortcuts. Define consistent tracking-loss/reacquisition behavior; verify start, stop, replay and synchronization on the mini-program. If auto playback requires a user gesture, provide the minimal start control. If tracking requires the marker to remain visible, say so.
+- Consult [quick start](https://www.kivicube.com/docs/zh/manual/getting-started/quick-start), [trigger settings](https://www.kivicube.com/docs/zh/manual/user-manual/scene-editor/interaction-settings) and [pricing](https://www.kivicube.com/pricing/). Stay within the existing/free account tier. No purchase or commercial declarations.
+- Where platform account access is unavailable, produce the actual tested import-ready package, a short Chinese step-by-step scene setup guide with exact filenames and transforms, and identify the remaining account steps. Do not fabricate a published experience code or platform test.
 
-## Priority
+## 4. Verify and deliver
 
-1. Actual Samsa package plays end to end in the browser.
-2. The actual stage and actor appear after scanning the marker on a phone.
-3. Reliable tracking, audio synchronization, performance and presentation.
-4. More actors and vocal audio only after the above is working.
-
-Keep this phase focused on a usable demonstration rather than another general-purpose player or additional research documentation.
+- Full five-person Blender playback and multi-angle recording; verify the actual exported 3D assets in a local viewer, full song, no major deformation or collision failures.
+- Output the five actor GLBs, stage GLB, MP3, marker, print-ready artwork, placement/configuration instructions and credits in a single organized local delivery directory. Provide actual filenames, sizes and measured complexity.
+- Where possible publish the classroom scene and test with WeChat AR扫呀扫 on a real phone; record scan, five performers appearing, continuous playback and physical viewpoint changes. Report measured phone performance and sync. Do not claim verification for tests that could not run.
+- Preserve PR #1's runtime, but custom WebAR is outside this phase. Prioritize the actual platform submission over further framework development.
