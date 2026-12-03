@@ -18,12 +18,14 @@ export interface Manifest {
   coordinates: 'gltf-y-up-meters';
   provenance: { source: string; terms: string };
   duration: number;
+  motionEnd?: number;
   audio: string;
   stage: { file: string; animation?: Omit<AnimatedModel, 'file'> };
-  cast: (AnimatedModel & { name: string })[];
+  cast: (AnimatedModel & { name: string; position?: Vector3; facingBone?: string })[];
   view: { target: Vector3; distance: number; eyeHeight: number };
   ambient: number;
   lights: LightTrack[];
+  tracking?: { target: string; marker: string; width: number };
 }
 
 export const durationTolerance = 0.05;
@@ -70,6 +72,8 @@ export function parseManifest(input: unknown): Manifest {
   if (data.coordinates !== 'gltf-y-up-meters') throw new Error('需要 glTF Y 轴向上、米制坐标');
 
   const duration = number(data.duration, 'duration', 0.1);
+  const motionEnd = data.motionEnd === undefined ? undefined : number(data.motionEnd, 'motionEnd', duration);
+  if (motionEnd && motionEnd - duration > 1) throw new Error('末尾静音动作不能超过一秒');
   const provenance = object(data.provenance, 'provenance');
   const view = object(data.view, 'view');
   const stage = object(data.stage, 'stage');
@@ -80,6 +84,7 @@ export function parseManifest(input: unknown): Manifest {
   const lights = data.lights ?? [];
   if (!Array.isArray(lights)) throw new Error('lights 应为数组');
   const lightNames = new Set<string>();
+  const tracking = data.tracking === undefined ? undefined : object(data.tracking, 'tracking');
 
   return {
     version: 1,
@@ -91,6 +96,7 @@ export function parseManifest(input: unknown): Manifest {
       terms: string(provenance.terms, 'provenance.terms'),
     },
     duration,
+    motionEnd,
     audio: file(data.audio, 'audio', /\.(mp3|ogg|wav|m4a|flac)$/i),
     stage: {
       file: file(stage.file, 'stage.file', model),
@@ -101,10 +107,16 @@ export function parseManifest(input: unknown): Manifest {
     cast: data.cast.map((value, index) => {
       const field = `cast[${index}]`;
       const member = object(value, field);
+      const position = member.position;
+      if (position !== undefined && (!Array.isArray(position) || position.length !== 3)) {
+        throw new Error(`${field}.position 需要三个坐标`);
+      }
       return {
         name: string(member.name, `${field}.name`),
         file: file(member.file, `${field}.file`, model),
         ...animation(member, field, duration),
+        position: position?.map((value, axis) => number(value, `${field}.position[${axis}]`)) as Vector3 | undefined,
+        facingBone: member.facingBone === undefined ? undefined : string(member.facingBone, `${field}.facingBone`),
       };
     }),
     view: {
@@ -117,6 +129,11 @@ export function parseManifest(input: unknown): Manifest {
       eyeHeight: number(view.eyeHeight, 'view.eyeHeight', 0.25),
     },
     ambient: number(data.ambient ?? 0, 'ambient', 0),
+    tracking: tracking && {
+      target: file(tracking.target, 'tracking.target', /\.mind$/i),
+      marker: file(tracking.marker, 'tracking.marker', /\.(jpg|png)$/i),
+      width: number(tracking.width, 'tracking.width', 0.01),
+    },
     lights: lights.map((value, index) => {
       const field = `lights[${index}]`;
       const light = object(value, field);

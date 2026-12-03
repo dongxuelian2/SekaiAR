@@ -2,70 +2,59 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#100d17" />
-    <title>SekaiAR · 自由机位播放器</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#120e1c" />
+    <meta name="description" content="25时、Nightcord见。五人《ザムザ》桌面 AR 与自由观演。" />
+    <title>《ザムザ》 · SekaiAR</title>
   </head>
   <body>
-    <header class="masthead">
-      <div class="frame brandbar">
-        <a class="brand" href="./">Sekai<span>AR</span></a>
-        <span class="product">自由机位播放器</span>
-      </div>
-    </header>
-    <main class="frame">
-      <div class="session">
-        <div>
-          <p id="credit" class="credit">25時、ナイトコードで。 × MEIKO</p>
-          <h1 id="title" lang="ja">アイディスマイル</h1>
+    <main id="theater" aria-label="《ザムザ》观演区" data-mode="free">
+      <video id="camera" playsinline muted autoplay hidden></video>
+      <canvas id="stage" tabindex="0" aria-label="三维演出。双击角色聚焦，双击空白退出。" hidden></canvas>
+      <div class="shade" aria-hidden="true"></div>
+      <header class="hud top">
+        <div class="title">
+          <p id="credit">25時、ナイトコードで。 × KAITO</p>
+          <h1 id="title" lang="ja">ザムザ</h1>
         </div>
-        <div id="status" class="status" role="status" data-state="loading">正在读取演出包</div>
-      </div>
-      <div class="workspace">
-        <section class="player" aria-label="演出播放器">
-          <div class="viewport">
-            <canvas id="stage" tabindex="0" aria-label="可自由移动的三维演出视口" hidden></canvas>
-            <div id="notice" class="notice">
-              <div class="notice-mark" aria-hidden="true"></div>
-              <h2 id="notice-title">正在读取演出包</h2>
-              <p id="notice-info">正在加载舞台、动画与音频。</p>
-              <button id="reload" type="button" hidden>重新检查</button>
-            </div>
-          </div>
-          <div class="transport">
-            <button id="play" class="primary" type="button" disabled>播放</button>
-            <button id="restart" type="button" disabled>从头播放</button>
-            <div class="timeline">
-              <label class="visually-hidden" for="seek">播放进度</label>
-              <input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled />
-              <output id="time" for="seek">0:00 / —:—</output>
-            </div>
-          </div>
-          <audio id="audio" preload="auto"></audio>
-        </section>
-        <aside class="camera" aria-labelledby="camera-heading">
-          <h2 id="camera-heading">观察机位</h2>
-          <fieldset id="camera-modes" disabled>
-            <legend>控制方式</legend>
-            <div class="modes">
-              <button type="button" data-mode="orbit" aria-pressed="true">环绕</button>
-              <button type="button" data-mode="fly" aria-pressed="false">漫游</button>
-              <button type="button" data-mode="walk" aria-pressed="false">第一人称</button>
-            </div>
+        <div class="session-actions">
+          <fieldset id="modes" class="mode-choice" aria-label="观演模式" disabled>
+            <button id="free" type="button" aria-pressed="true">自由观演</button>
+            <button id="ar" type="button" aria-pressed="false">图像 AR</button>
           </fieldset>
-          <fieldset id="camera-presets" disabled>
-            <legend>预设视角</legend>
-            <div class="presets">
-              <button type="button" data-view="front">正面</button>
-              <button type="button" data-view="side">侧面</button>
-              <button type="button" data-view="back">背面</button>
-              <button type="button" data-view="near">近景</button>
-              <button type="button" data-view="top">俯视</button>
-            </div>
-          </fieldset>
-          <p id="camera-help" class="camera-help">左键拖动旋转，右键拖动平移，滚轮缩放。</p>
-        </aside>
-      </div>
+          <button id="fullscreen" type="button" aria-label="切换全屏" title="全屏">⛶</button>
+        </div>
+      </header>
+      <button id="toggle-hud" type="button" aria-label="隐藏控制" aria-pressed="false" title="隐藏控制">隐藏</button>
+      <section id="notice" class="notice" aria-live="polite">
+        <h2 id="notice-title">正在加载演出</h2>
+        <p id="notice-info">舞台、五人动画与人声音轨</p>
+        <progress id="loading" max="1" value="0" aria-label="演出加载进度"></progress>
+        <button id="reload" type="button" hidden>重试</button>
+      </section>
+      <p id="tracking" class="hint" role="status" hidden></p>
+      <div id="scan-frame" aria-hidden="true" hidden></div>
+      <div id="joystick" class="hud joystick" aria-label="虚拟摇杆" hidden><span></span></div>
+      <footer class="hud bottom">
+        <div class="view-actions">
+          <div id="free-tools" class="free-tools">
+            <label class="visually-hidden" for="cast">角色机位</label>
+            <select id="cast" disabled><option value="-1">角色机位</option></select>
+            <button id="stick" type="button" aria-pressed="false" disabled>摇杆</button>
+            <button id="gyro" type="button" aria-pressed="false" disabled>陀螺仪</button>
+          </div>
+          <button id="reset" type="button" disabled>复位</button>
+        </div>
+        <div class="transport" aria-label="播放控制">
+          <button id="play" class="play" type="button" disabled>播放</button>
+          <button id="restart" type="button" disabled>重播</button>
+          <label class="visually-hidden" for="seek">播放进度</label>
+          <input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled />
+          <output id="time" for="seek">0:00 / —:—</output>
+        </div>
+        <div id="status" class="visually-hidden" role="status" data-state="loading">正在加载演出</div>
+      </footer>
+      <audio id="audio" preload="auto"></audio>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
