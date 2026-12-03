@@ -2,20 +2,19 @@
 
 ## Current objective
 
-Deliver a five-performer Samsa (ザムザ) classroom AR concert in Kivicube (微信小程序「AR扫呀扫」). The confirmed target is Kivicube's image-tracking scene, not a custom WebAR app. Reuse the local PR #1 Blender performance. Add Kanade, Mafuyu, Ena and Mizuki alongside Nightcord Miku; five animated performers are required for this phase.
+Deliver SekaiAR's five-performer Samsa (ザムザ) classroom concert through a self-developed mobile WebAR page opened by WeChat scanning a URL QR code. The user has confirmed the MindAR demo page opens in WeChat without VPN. Kivicube is now a fallback, not the primary runtime.
 
-Read [the phase 2 brief](docs/phase-2-ar.md), [Samsa workflow](docs/samsa.md), and [asset index](docs/nightcord-assets.md).
+Read [the phase 3 brief](docs/phase-3-mobile-webar.md), [the final secondary-motion delivery](docs/secondary-motion-finishing.md), and [the previous classroom setup](docs/kivicube-samsa-setup.md).
 
 ## Working rules
 
-- This is a non-commercial educational classroom assignment. Treat that purpose as established; do not ask the user to provide commercial-use declarations, repeated confirmations of non-commercial intent, or commercial licenses. Respect actual asset-specific terms for interactive use and third-party hosting; use compatible alternatives when necessary, credit authors and keep restricted assets out of Git.
-- Prioritize actual five-character playback, portable assets and Kivicube compatibility over custom runtime development or further general documentation.
-- Obtain missing character models from existing local inputs or author distribution pages; resolve rig compatibility and choreography autonomously. Distinguish adapted fan choreography from official game choreography.
-- Bake evaluated animation and optimize rigs, meshes, materials and textures against current Kivicube specifications. Test actual exported assets, not just synthetic fixtures.
-- Keep commands Linux-compatible and dependencies pinned. Retain existing desktop preview and tests, but do not require the web player for classroom delivery.
-- Do not claim Kivicube import or phone validation without actual evidence. If account interaction is required, prepare a complete import-ready package and concise exact instructions. Do not request credentials or take paid actions.
-- Keep documentation factual and concise. Maintain actual provenance and local output paths.
+- Reuse the actual final five-person GLBs, aligned SEKAI vocals, stage, marker and placement from `assets/local/nightcord/samsa/finishing-secondary/`. Keep existing choreography, geometry and baked secondary motion.
+- Implement real image tracking plus an independent mobile free-view camera with touch orbit/pan/zoom, joystick, optional gyro and double-tap actor focus. All modes and camera changes share uninterrupted audio-clock animation.
+- This is a non-commercial classroom assignment. Use the existing local inputs for development and testing; keep third-party media and generated asset bundles out of Git, retain attribution, and do not claim permissions have been obtained. Do not repeatedly request commercial declarations, paid services or credentials.
+- Prioritize working delivery over architecture churn; pin dependencies, use Linux-compatible commands, avoid external CDN dependencies, test actual assets rather than only synthetic fixtures.
+- WeChat QR access and camera operation require a reachable trusted HTTPS origin. Verify real device behavior when possible and report blockers precisely. Do not claim a published URL or successful device tests without evidence.
+- Keep documentation factual and concise. Preserve prior Kivicube package and preview as backups.
 
 ## Acceptance
 
-See docs/phase-2-ar.md. Five identifiable characters perform a complete song on a stable stage anchored to a printable Nightcord marker, experienced in Kivicube's WeChat mini-program. A solo or video-only substitute is not the target.
+See docs/phase-3-mobile-webar.md. An actual five-performer live concert opens in WeChat by QR code, recognizes the printed marker and supports touch-based free viewing and role focus without restarting the song.
