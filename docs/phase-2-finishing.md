@@ -28,6 +28,8 @@ Do not claim that assets, audio or hardware tests have been completed until they
 
 ## 课堂交付结果
 
+裙摆和头发重新烘焙后的课堂包、同机位动态对照和自身碰撞检测见 [二级运动精修](secondary-motion-finishing.md)。
+
 工作目录为 `assets/local/nightcord/samsa/finishing/`。上传用 `upload/` 和 `Samsa-Kivicube-SEKAI.zip` 包含舞台、五个角色、单轨 MP3、识别图、A4 打印稿和中文配置表。模型渲染对比、SHA-256、复杂度和验证记录见 `evidence/`。录像、伴奏备份和打包的 Blender 工程见 `preview/`。基线六个 GLB 和原素材包备份在 `artifacts/nightcord/samsa/finishing-baseline/`。
 
 ### 人声和同步

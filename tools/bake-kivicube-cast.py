@@ -5,8 +5,10 @@ from array import array
 import json
 import math
 from pathlib import Path
+import runpy
 import struct
 import sys
+from tempfile import TemporaryDirectory
 
 import bpy
 from mathutils import Quaternion, Vector
@@ -184,26 +186,9 @@ def bake(rig, body, face, motion, index, spec):
         for role,parent in parents.items():
             parent_q = world[parent]
             posed_heads[role] = posed_heads[parent]+parent_q@from_parent[role]
-            if role.startswith("skirt_"):
-                angle = {"front":0,"left":-math.pi/2,"back":math.pi,"right":math.pi/2}[role.split("_")[1]]
-                axis = Vector((math.cos(angle),math.sin(angle),0))
-                directions = []
-                for side in ("l","r"):
-                    q = Quaternion(rotations[f"thigh_{side}"])
-                    step = q@Vector((0,0,-1))
-                    outward = Vector((math.sin(angle),-math.cos(angle),0))
-                    directions.append(max(0,step.dot(outward)))
-                tilt = -.80*max(directions)+.06*math.sin(7.5*t+angle)
-                if model=="miku":
-                    captured = yaw@Quaternion(rotations[role])@rest[role]
-                    inherited = parent_q@rel[role]
-                    desired = (Quaternion(yaw@axis,tilt)@inherited).slerp(captured,.21)
-                else:
-                    desired = Quaternion(yaw@axis,tilt)@parent_q@rel[role]
-            elif role.startswith("hair_") and model!="miku":
-                axis = Vector((1,.13,.31))
-                tilt = .10*math.sin(t*6.4+index)+.035*math.sin(t*11.2+index)
-                desired = Quaternion(yaw@axis,tilt)@parent_q@rel[role]
+            if role.startswith(("skirt_", "hair_")):
+                # Export the body drivers and skin, then solve on the actual mobile topology.
+                desired = parent_q@rel[role]
             else:
                 source = Quaternion(rotations[role])
                 if model!="miku" and role.partition("_")[0] in {"thumb","index","middle","ring","pinky"}:
@@ -324,13 +309,22 @@ def main():
     clean.render.fps = FPS
     clean.frame_start,clean.frame_end = FIRST,LAST
     rows = []
+    secondary = runpy.run_path(str(Path(__file__).with_name("bake-samsa-secondary.py")))
     for index,spec in enumerate(CAST):
         model,x,y,_,_ = spec
         if args.only and model!=args.only:
             continue
         rig,body,face,_,_ = make_performer(model,args.cast/model,orig_rig,orig_mesh,args.high_detail)
         bake(rig,body,face,motion,index,spec)
-        clip = export_actor(clean,args.output/f"{model}.glb",rig,(body,face),model)
+        final = args.output / f"{model}.glb"
+        with TemporaryDirectory(dir=args.output, prefix=".samsa-export-") as temporary:
+            path = Path(temporary) / final.name
+            clip = export_actor(clean,path,rig,(body,face),model)
+            if not args.high_detail:
+                result, _ = secondary["bake_actor"](path, secondary["FINISHED_BUDGETS"][model],
+                                                     preserve_key_budget=False)
+                path.write_bytes(result)
+            path.replace(final)
         rows.append({"file":f"{model}.glb","clip":clip,"position":[x,DECK,-y]})
         for obj in (body,face,rig):
             bpy.data.objects.remove(obj,do_unlink=True)

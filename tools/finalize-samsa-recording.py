@@ -18,6 +18,8 @@ def arguments():
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--ffprobe", default="ffprobe")
     parser.add_argument("--frames", type=int, default=6445)
+    parser.add_argument("--resolution", type=int, nargs=2, default=(2560, 1440), metavar=("WIDTH", "HEIGHT"),
+                        help="Expected width and height when assembling segmented renders.")
     return parser.parse_args()
 
 
@@ -55,7 +57,7 @@ def segment_input(args):
         assert start == expected and end >= start, (path.name, expected)
         stream, = probe(args.ffprobe, path, "-select_streams", "v:0", "-show_streams")["streams"]
         assert int(stream["nb_frames"]) == end - start + 1, path.name
-        assert (stream["width"], stream["height"], stream["r_frame_rate"]) == (2560, 1440, "30/1")
+        assert (stream["width"], stream["height"], stream["r_frame_rate"]) == (*args.resolution, "30/1")
         paths.append(f"file '{path.name}'")
         expected = end + 1
     assert expected == args.frames + 1, (expected, args.frames)

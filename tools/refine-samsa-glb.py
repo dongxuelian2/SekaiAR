@@ -10,7 +10,8 @@ import numpy as np
 
 
 CAST = ("ena", "mafuyu", "kanade", "mizuki", "miku")
-COMPONENTS = {5123: "<u2", 5125: "<u4", 5126: "<f4"}
+COMPONENTS = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
+COMPONENT_COUNTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
 def read_glb(path):
@@ -29,7 +30,8 @@ def accessor(glb, index):
     doc, data = glb
     item = doc["accessors"][index]
     view = doc["bufferViews"][item["bufferView"]]
-    shape = (item["count"],) if item["type"] == "SCALAR" else (item["count"], int(item["type"][-1]))
+    components = COMPONENT_COUNTS[item["type"]]
+    shape = (item["count"],) if components == 1 else (item["count"], components)
     if "sparse" in item or "byteStride" in view or view["buffer"] != 0:
         raise ValueError("Expected densely packed Blender accessors")
     return np.ndarray(shape, dtype=COMPONENTS[item["componentType"]], buffer=data,
