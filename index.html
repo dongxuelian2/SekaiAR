@@ -4,11 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#120e1c" />
-    <meta name="description" content="25时、Nightcord见。五人《ザムザ》桌面 AR 与自由观演。" />
+    <meta name="description" content="25时、Nightcord见。五人《ザムザ》图像 AR 舞台。" />
     <title>《ザムザ》 · SekaiAR</title>
   </head>
   <body>
-    <main id="theater" aria-label="《ザムザ》观演区" data-mode="free">
+    <main id="theater" aria-label="《ザムザ》AR 观演区">
       <video id="camera" playsinline muted autoplay hidden></video>
       <canvas id="stage" tabindex="0" aria-label="三维演出。双击角色聚焦，双击空白退出。" hidden></canvas>
       <div class="shade" aria-hidden="true"></div>
@@ -18,10 +18,6 @@
           <h1 id="title" lang="ja">ザムザ</h1>
         </div>
         <div class="session-actions">
-          <fieldset id="modes" class="mode-choice" aria-label="观演模式" disabled>
-            <button id="free" type="button" aria-pressed="true">自由观演</button>
-            <button id="ar" type="button" aria-pressed="false">图像 AR</button>
-          </fieldset>
           <button id="fullscreen" type="button" aria-label="切换全屏" title="全屏">⛶</button>
         </div>
       </header>
@@ -30,6 +26,7 @@
         <h2 id="notice-title">正在加载演出</h2>
         <p id="notice-info">舞台、五人动画与人声音轨</p>
         <progress id="loading" max="1" value="0" aria-label="演出加载进度"></progress>
+        <button id="enter" class="play" type="button" hidden>进入演出</button>
         <button id="reload" type="button" hidden>重试</button>
       </section>
       <p id="tracking" class="hint" role="status" hidden></p>

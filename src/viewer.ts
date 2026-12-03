@@ -16,6 +16,7 @@ export class Viewer {
   private readonly shift = new Vector3();
   private readonly vertical = new Vector3(0, 1, 0);
   private readonly rotation = new Quaternion();
+  private readonly inverseSpaceRotation = new Quaternion();
   private readonly contacts = new Set<number>();
   private readonly front: Vector3[];
   private readonly keys = new Set<string>();
@@ -25,20 +26,22 @@ export class Viewer {
   private heading = 0;
   private approaching = false;
   private enabled = true;
+  private physicalTracking = false;
   private gyro = false;
   private gyroPose?: Quaternion;
   private sensor?: Quaternion;
   private stick = new Vector2();
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly view: Manifest['view'],
-    private readonly actors: Actor[], private readonly onFocus: (index: number) => void) {
+    private readonly actors: Actor[], private readonly space: Object3D, private readonly pickingCamera: PerspectiveCamera,
+    private readonly onFocus: (index: number) => void) {
     this.orbit = new OrbitControls(this.camera, canvas);
     this.orbit.minDistance = 0.42;
     this.orbit.maxDistance = 42;
     this.orbit.maxPolarAngle = Math.PI * 0.53;
     this.orbit.enableDamping = true;
     this.orbit.dampingFactor = 0.18;
-    this.front = actors.map(actor => new Vector3(0, 0, 1).applyQuaternion(actor.facing.getWorldQuaternion(new Quaternion()).invert()));
+    this.front = actors.map(actor => new Vector3(0, 0, 1).applyQuaternion(this.actorRotation(actor).clone().invert()));
     this.reset();
     this.orbit.addEventListener('start', () => { this.approaching = false; });
     canvas.addEventListener('pointerdown', this.down);
@@ -65,10 +68,31 @@ export class Viewer {
 
   reset() {
     this.focusActor(-1);
-    this.orbit.target.fromArray(this.view.target);
-    this.camera.position.copy(this.orbit.target).add(this.relative.set(0, this.view.distance * 0.24, this.view.distance));
     this.gyroPose = undefined;
+    this.opening(1);
+  }
+
+  applyProjection() {
+    const projection = this.pickingCamera.projectionMatrix.elements;
+    this.camera.fov = 2 * Math.atan(1 / projection[5]) * 180 / Math.PI;
+    this.camera.aspect = projection[5] / projection[0];
+  }
+
+  opening(progress: number) {
+    const eased = (1 - Math.cos(Math.PI * progress)) / 2;
+    const angle = (80 - 66.5 * eased) * Math.PI / 180;
+    const distance = this.framingDistance * (1.23 - 0.23 * eased);
+    this.orbit.target.fromArray(this.view.target);
+    this.orbit.target.y -= 0.55 * (1 - eased);
+    this.relative.set(0, Math.sin(angle) * distance, Math.cos(angle) * distance);
+    this.relative.applyAxisAngle(this.vertical, 0.16 * (1 - eased));
+    this.camera.position.copy(this.orbit.target).add(this.relative);
     this.orbit.update();
+  }
+
+  setPhysicalTracking(active: boolean) {
+    this.physicalTracking = active;
+    this.gyroPose = undefined;
   }
 
   focusActor(index: number) {
@@ -106,13 +130,15 @@ export class Viewer {
     if (this.focus >= 0) {
       const actor = this.actors[this.focus];
       actor.facing.getWorldPosition(this.point);
+      this.space.worldToLocal(this.point);
       this.point.y += actor.isBone ? 0.27 : 1.15;
       const desiredHeading = this.actorHeading(this.focus);
       const yaw = Math.atan2(Math.sin(desiredHeading - this.heading), Math.cos(desiredHeading - this.heading)) * ease;
       this.heading += yaw;
       this.relative.copy(this.camera.position).sub(this.orbit.target).applyAxisAngle(this.vertical, yaw);
       if (this.approaching) {
-        this.shift.set(Math.sin(this.heading) * 2.35, 0.36, Math.cos(this.heading) * 2.35);
+        const distance = 2.35 * Math.max(1, this.pickingCamera.projectionMatrix.elements[5] / 2.5);
+        this.shift.set(Math.sin(this.heading) * distance, 0.36, Math.cos(this.heading) * distance);
         this.relative.lerp(this.shift, ease);
         if (this.relative.distanceToSquared(this.shift) < 0.015) this.approaching = false;
       }
@@ -133,7 +159,7 @@ export class Viewer {
       this.camera.position.add(this.shift);
     }
 
-    if (this.gyro && this.sensor) {
+    if (this.gyro && !this.physicalTracking && this.sensor) {
       if (this.gyroPose) {
         this.rotation.copy(this.sensor).multiply(this.gyroPose.invert());
         this.relative.copy(this.camera.position).sub(this.orbit.target).applyQuaternion(this.rotation);
@@ -146,8 +172,18 @@ export class Viewer {
 
   private actorHeading(index: number) {
     const actor = this.actors[index];
-    this.forward.copy(this.front[index]).applyQuaternion(actor.facing.getWorldQuaternion(this.rotation));
+    this.forward.copy(this.front[index]).applyQuaternion(this.actorRotation(actor));
     return this.forward.x ** 2 + this.forward.z ** 2 > 0.04 ? Math.atan2(this.forward.x, this.forward.z) : this.heading;
+  }
+
+  private actorRotation(actor: Actor) {
+    actor.facing.getWorldQuaternion(this.rotation);
+    return this.rotation.premultiply(this.space.getWorldQuaternion(this.inverseSpaceRotation).invert());
+  }
+
+  private get framingDistance() {
+    const projection = this.pickingCamera.projectionMatrix.elements;
+    return this.view.distance * Math.max(1, 0.58 * projection[0], 0.39 * projection[5]);
   }
 
   private orientation = (event: DeviceOrientationEvent) => {
@@ -172,7 +208,8 @@ export class Viewer {
         Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) return;
     const bounds = this.canvas.getBoundingClientRect();
     this.cursor.set((event.clientX - bounds.left) / bounds.width * 2 - 1, 1 - (event.clientY - bounds.top) / bounds.height * 2);
-    this.ray.setFromCamera(this.cursor, this.camera);
+    this.pickingCamera.updateMatrixWorld();
+    this.ray.setFromCamera(this.cursor, this.pickingCamera);
     const groups = this.actors.map(actor => actor.group);
     let hit: Object3D | null = this.ray.intersectObjects(groups, true)[0]?.object ?? null;
     while (hit && !groups.includes(hit)) hit = hit.parent;

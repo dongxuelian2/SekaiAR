@@ -90,5 +90,6 @@ await writeFile(resolve(destination, 'manifest.json'), JSON.stringify({
 if (output === 'dist') {
   await copyFile('deploy/sw.js', resolve('dist/sw.js'));
   await copyFile('deploy/edgeone.json', resolve('dist/edgeone.json'));
+  await copyFile('deploy/_headers', resolve('dist/_headers'));
 }
 console.log(`Prepared ${names.length} unchanged performance files and a ${target.length.toLocaleString()}-byte image target in ${destination}.`);

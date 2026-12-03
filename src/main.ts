@@ -16,8 +16,7 @@ const time = select<HTMLOutputElement>('time');
 const status = select('status');
 const notice = select('notice');
 const loading = select<HTMLProgressElement>('loading');
-const free = select<HTMLButtonElement>('free');
-const ar = select<HTMLButtonElement>('ar');
+const enter = select<HTMLButtonElement>('enter');
 const cast = select<HTMLSelectElement>('cast');
 const stick = select<HTMLButtonElement>('stick');
 const gyro = select<HTMLButtonElement>('gyro');
@@ -47,6 +46,7 @@ function showHint(message: string, state = '') {
 function showError(error: unknown) {
   notice.hidden = false;
   loading.hidden = true;
+  enter.hidden = true;
   select('reload').hidden = false;
   select('notice-title').textContent = '演出资源不可用';
   select('notice-info').textContent = `${error instanceof Error ? error.message : String(error)}。请检查演出部署包。`;
@@ -75,21 +75,35 @@ async function start() {
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.23;
-  const viewer = new Viewer(canvas, show.manifest.view, show.actors, index => {
+  const track = show.manifest.tracking;
+  if (!track) throw new Error('演出包缺少图像识别数据');
+  let openingAt: number | undefined;
+  let introStarted = false;
+  let opened = false;
+  const stateLabels: Record<TrackingState, string> = {
+    starting: '正在启动摄像头', scanning: '对准 A4 识别图的中央方图', tracking: '', lost: '识别图暂时离开画面，演出继续',
+  };
+  const imageAR = new ImageAR(video, canvas, new URL(track.target, manifestURL), track.width, state => {
+    showHint(stateLabels[state], state);
+    if (state === 'tracking' || state === 'lost') viewer.setPhysicalTracking(state === 'tracking');
+    if (state === 'tracking' && !introStarted) {
+      introStarted = true;
+      openingAt = performance.now();
+      viewer.applyProjection();
+      viewer.opening(0);
+      theater.dataset.admission = 'opening';
+      setStatus('opening', '开场运镜');
+    }
+  });
+  const viewer = new Viewer(canvas, show.manifest.view, show.actors, show.performance, imageAR.camera, index => {
     cast.value = String(index);
     theater.dataset.focus = String(index);
   });
   for (const [index, actor] of show.actors.entries()) cast.add(new Option(actor.name, String(index)));
-  const track = show.manifest.tracking;
-  const stateLabels: Record<TrackingState, string> = {
-    starting: '正在启动摄像头', scanning: '对准 A4 识别图的中央方图', tracking: '', lost: '识别图暂时离开画面，演出继续',
-  };
-  const imageAR = track && new ImageAR(video, canvas, new URL(track.target, manifestURL), track.width,
-    state => showHint(stateLabels[state], state));
-  if (imageAR) show.scene.add(imageAR.anchor);
+  viewer.setEnabled(false);
+  show.scene.add(imageAR.anchor);
+  imageAR.viewLayer.add(show.performance);
 
-  let mode: 'free' | 'ar' = 'free';
-  let modeRequest = 0;
   let previousFrame = 0;
   let lastSample = -1;
   let width = 0;
@@ -101,35 +115,54 @@ async function start() {
   let tailStarted: number | undefined;
   let tailPosition = audio.duration;
   let renderLost = false;
+  let audioContext: AudioContext | undefined;
+  let output: GainNode | undefined;
+  let unlocking: Promise<void> | undefined;
   const end = Math.max(audio.duration, show.manifest.motionEnd ?? audio.duration);
 
-  function setMode(next: 'free' | 'ar') {
-    const request = ++modeRequest;
-    mode = next;
-    theater.dataset.mode = mode;
-    free.setAttribute('aria-pressed', String(mode === 'free'));
-    ar.setAttribute('aria-pressed', String(mode === 'ar'));
-    select('free-tools').hidden = mode === 'ar';
-    displayJoystick();
-    viewer.setEnabled(mode === 'free');
-    bufferSizeDirty = true;
-    if (mode === 'free' || !imageAR) {
-      imageAR?.stop();
-      show.scene.add(show.performance);
-      showHint('');
-      return;
+  function showEntry(title: string, info: string, label: string) {
+    select('notice-title').textContent = title;
+    select('notice-info').textContent = info;
+    loading.hidden = select('reload').hidden = true;
+    enter.textContent = label;
+    enter.hidden = enter.disabled = false;
+    notice.hidden = false;
+  }
+
+  async function unlockAudio() {
+    // Prime the same media element on the entry gesture. The gain stays silent during scanning.
+    if (!audioContext) {
+      const Context = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Context) {
+        try {
+          audioContext = new Context();
+          output = audioContext.createGain();
+          output.gain.value = 0;
+          audioContext.createMediaElementSource(audio).connect(output).connect(audioContext.destination);
+        } catch {
+          output = undefined;
+          if (audioContext) void audioContext.close().catch(() => {});
+          audioContext = undefined;
+        }
+      }
     }
-    imageAR.stage.add(show.performance);
-    void imageAR.start().catch(error => {
-      if (request !== modeRequest) return;
-      setMode('free');
-      const denied = error instanceof DOMException && error.name === 'NotAllowedError';
-      showHint(denied ? '摄像头未获准，可继续自由观演。' : `AR 启动失败。${error instanceof Error ? error.message : ''}`, 'error');
-    });
+    if (audioContext) void audioContext.resume().catch(() => {});
+    else audio.muted = true;
+    const timeout = window.setTimeout(() => audio.pause(), 1600);
+    try {
+      await audio.play();
+    } catch {
+      // Some WebViews still require an explicit playback gesture after tracking starts.
+    } finally {
+      window.clearTimeout(timeout);
+      audio.pause();
+      if (audio.currentTime > 0) audio.currentTime = 0;
+      audio.muted = false;
+    }
   }
 
   function displayJoystick() {
-    joystick.hidden = mode === 'ar' || stick.getAttribute('aria-pressed') !== 'true';
+    joystick.hidden = !opened || stick.getAttribute('aria-pressed') !== 'true';
     if (joystick.hidden) resetJoystick();
   }
 
@@ -139,13 +172,15 @@ async function start() {
   }
 
   function updateTransport() {
+    if (!opened) return;
     const running = !audio.paused || tailStarted !== undefined;
     const finished = audio.ended && tailPosition >= end && !running;
     play.textContent = finished ? '重播' : running ? '暂停' : '播放';
     setStatus(finished ? 'ended' : running ? 'playing' : 'ready', finished ? '播放结束' : running ? '演出中' : '可以播放');
   }
 
-  async function resume(fromStart = false) {
+  async function resume(fromStart = false, offerGesture = false) {
+    if (!opened) return;
     if (!fromStart && audio.ended && tailPosition < end) {
       tailStarted = performance.now();
       updateTransport();
@@ -155,10 +190,53 @@ async function start() {
     tailPosition = audio.duration;
     if (fromStart || audio.ended) audio.currentTime = 0;
     try {
+      if (audioContext && audioContext.state !== 'running') {
+        if (offerGesture) throw new Error('Audio requires activation');
+        void audioContext.resume().catch(() => {});
+      }
+      if (output) output.gain.value = 1;
       await audio.play();
+      if (theater.dataset.admission === 'sound') {
+        notice.hidden = true;
+        theater.dataset.admission = 'live';
+      }
     } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) showHint('浏览器未能开始播放，请再次点击播放。');
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      theater.dataset.admission = 'sound';
+      showEntry('准备开演', '点一下开启本场演出的声音。', '开启声音');
     }
+  }
+
+  async function admit() {
+    enter.disabled = true;
+    if (theater.dataset.admission === 'sound') {
+      await resume();
+      enter.disabled = false;
+      return;
+    }
+    notice.hidden = true;
+    theater.dataset.admission = opened ? 'live' : 'scanning';
+    if (!opened && !unlocking) unlocking = unlockAudio();
+    try {
+      await imageAR.start();
+      bufferSizeDirty = true;
+    } catch (error) {
+      const denied = error instanceof DOMException && error.name === 'NotAllowedError';
+      showHint('');
+      showEntry('需要摄像头', denied ? '请在微信或系统设置中允许相机访问，再重试。' :
+        error instanceof Error ? error.message : '请允许使用摄像头后重试。', '重新入场');
+      if (!opened) setStatus('camera-error', '摄像头无法启动');
+    }
+  }
+
+  async function startConcert() {
+    await unlocking;
+    opened = true;
+    theater.dataset.admission = 'live';
+    viewer.setEnabled(true);
+    play.disabled = restart.disabled = reset.disabled = seek.disabled = cast.disabled = stick.disabled = gyro.disabled = false;
+    updateTransport();
+    await resume(true, true);
   }
 
   function render(now: number) {
@@ -178,15 +256,22 @@ async function start() {
     if (nextWidth && nextHeight && (bufferSizeDirty || width !== nextWidth || height !== nextHeight)) {
       width = nextWidth;
       height = nextHeight;
-      const ratio = Math.min(devicePixelRatio, mode === 'ar' ? 1.15 : 1.65) * quality;
+      const ratio = Math.min(devicePixelRatio, 1.15) * quality;
       renderer.setDrawingBufferSize(width, height, ratio);
-      viewer.camera.aspect = width / height;
-      viewer.camera.fov = Math.min(87, Math.max(48, 2 * Math.atan(Math.tan(24 * Math.PI / 180) / viewer.camera.aspect) * 180 / Math.PI));
-      viewer.camera.updateProjectionMatrix();
-      imageAR?.resize(width, height);
+      imageAR.resize(width, height);
+      viewer.applyProjection();
       bufferSizeDirty = false;
     }
-    const seconds = currentTime(now);
+    if (openingAt !== undefined) {
+      const progress = Math.min(1, Math.max(0, (now - openingAt) / 3000));
+      viewer.opening(progress);
+      if (progress === 1) {
+        openingAt = undefined;
+        theater.dataset.admission = 'starting-song';
+        void startConcert();
+      }
+    }
+    const seconds = opened ? currentTime(now) : 0;
     if (seconds !== lastSample) {
       lastSample = seconds;
       show.sample(seconds);
@@ -199,9 +284,10 @@ async function start() {
       tailStarted = undefined;
       updateTransport();
     }
-    viewer.update(Math.min(0.05, elapsed / 1000));
-    imageAR?.update(now);
-    renderer.render(show.scene, mode === 'ar' && imageAR ? imageAR.camera : viewer.camera);
+    const delta = Math.min(0.05, elapsed / 1000);
+    viewer.update(delta);
+    imageAR.update(delta, viewer.camera);
+    renderer.render(show.scene, imageAR.camera);
   }
 
   play.addEventListener('click', () => {
@@ -230,15 +316,16 @@ async function start() {
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     renderLost = true;
-    setMode('free');
     showHint('正在恢复三维画面。');
   });
   canvas.addEventListener('webglcontextrestored', () => { renderLost = false; bufferSizeDirty = true; showHint(''); });
-  window.addEventListener('pagehide', () => setMode('free'));
-  free.addEventListener('click', () => { if (mode !== 'free') setMode('free'); });
-  ar.addEventListener('click', () => { if (mode !== 'ar') setMode('ar'); });
+  window.addEventListener('pagehide', () => imageAR.stop());
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) showEntry('继续观演', '重新开启摄像头，恢复舞台定位。', '继续观演');
+  });
+  enter.addEventListener('click', () => void admit());
   cast.addEventListener('change', () => viewer.focusActor(Number(cast.value)));
-  reset.addEventListener('click', () => { if (mode === 'ar') imageAR?.resetStage(); else viewer.reset(); });
+  reset.addEventListener('click', () => viewer.reset());
   stick.addEventListener('click', () => {
     stick.setAttribute('aria-pressed', String(stick.getAttribute('aria-pressed') !== 'true'));
     displayJoystick();
@@ -255,7 +342,10 @@ async function start() {
     hide.textContent = hidden ? '显示控制' : '隐藏';
     hide.setAttribute('aria-label', hidden ? '显示控制' : '隐藏控制');
     hide.setAttribute('aria-pressed', String(hidden));
-    if (hidden) resetJoystick();
+    if (hidden) { resetJoystick(); hide.blur(); }
+  });
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && theater.hasAttribute('data-clean')) hide.click();
   });
 
   let joystickPointer: number | undefined;
@@ -289,12 +379,10 @@ async function start() {
   select('title').textContent = show.manifest.title;
   select('credit').textContent = show.manifest.credit;
   seek.max = String(end);
-  play.disabled = restart.disabled = reset.disabled = seek.disabled = cast.disabled = stick.disabled = gyro.disabled = false;
-  select<HTMLFieldSetElement>('modes').disabled = false;
-  ar.disabled = !imageAR;
-  notice.hidden = true;
+  showEntry('准备入场', '允许相机后，对准 A4 识别图。', '进入演出');
+  theater.dataset.admission = 'entry';
   canvas.hidden = false;
-  updateTransport();
+  setStatus('entry', '等待入场');
   requestAnimationFrame(render);
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     void navigator.serviceWorker.register(new URL('sw.js', document.baseURI)).catch(() => {});

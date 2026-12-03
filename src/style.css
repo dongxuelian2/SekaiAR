@@ -39,7 +39,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-vi
   overflow: hidden;
   background: radial-gradient(ellipse at 50% 50%, #3a2849 0, #191224 53%, #100d17 92%);
 }
-#theater[data-mode='ar'] { background: #100d17; }
 #stage, #camera, .shade { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
 #camera { object-fit: cover; pointer-events: none; }
 #stage { touch-action: none; }
@@ -50,13 +49,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-vi
 .title p { margin: 0 0 0.2rem; color: #dfc6e7; font-size: 0.76rem; letter-spacing: 0.075em; }
 .title h1 { margin: 0; font-size: clamp(1.48rem, 4.3vw, 2.75rem); line-height: 1.05; letter-spacing: 0.1em; }
 .session-actions, .view-actions, .free-tools { display: flex; align-items: center; gap: 0.45rem; }
-.mode-choice { display: flex; gap: 0.18rem; margin: 0; min-width: 0; border: 1px solid var(--border); padding: 0.16rem; border-radius: 0.8rem; background: var(--panel); }
-.mode-choice button { border: 0; border-radius: 0.58rem; background: transparent; }
-.mode-choice button[aria-pressed='true'] { background: #e9c5ed; }
 #fullscreen { font-size: 1.25rem; min-width: 2.75rem; padding-inline: 0.25rem; }
 #toggle-hud { position: absolute; z-index: 3; right: var(--right); top: calc(var(--top) + 3.5rem); min-height: 2.4rem; }
-#theater[data-clean] #toggle-hud { top: var(--top); }
-#theater[data-clean] .hud { display: none; }
+#theater[data-clean] #toggle-hud { opacity: 0; }
+#theater[data-clean] #toggle-hud:focus-visible { opacity: 1; }
+#theater[data-clean] .hud, #theater[data-clean] .hint, #theater[data-clean] #scan-frame { display: none; }
 .bottom { left: var(--left); right: var(--right); bottom: var(--bottom); display: grid; justify-items: center; gap: 0.55rem; }
 .transport { display: flex; align-items: center; gap: 0.5rem; padding: 0.42rem; width: min(100%, 43rem); border-radius: 0.96rem; border: 1px solid var(--border); background: var(--panel); }
 .transport .play { background: #e8b9e5; color: #24142c; font-weight: 650; min-width: 4.1rem; }
@@ -74,12 +71,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-vi
 .notice h2 { margin: 0; font-size: 1.25rem; }
 .notice p { color: #dfc6e7; line-height: 1.5; }
 .notice progress { width: 86%; accent-color: var(--accent); }
+.notice .play { min-width: 8rem; color: #24142c; font-weight: 650; background: #e8b9e5; }
 .hint { position: absolute; z-index: 1; left: 50%; top: 72%; transform: translate(-50%, -50%); padding: 0.55rem 0.85rem; margin: 0; width: max-content; max-width: calc(100% - 2rem); border-radius: 0.65rem; background: #160f20ed; text-align: center; font-size: 0.875rem; pointer-events: none; }
 #scan-frame { position: absolute; width: min(45vw, 44vh); aspect-ratio: 1; left: 50%; top: 46%; transform: translate(-50%, -50%); border: 1px solid #e8caedb8; border-radius: 0.8rem; pointer-events: none; box-shadow: 0 0 34px #df9ff126; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 420px) and (orientation: portrait) {
-  .session-actions, .mode-choice { gap: 0.2rem; }
-  .mode-choice button { padding-inline: 0.43rem; }
   .title p { font-size: 0.65rem; max-width: 10rem; }
   .transport { gap: 0.26rem; }
   .transport button { padding-inline: 0.48rem; }

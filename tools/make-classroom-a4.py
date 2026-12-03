@@ -38,9 +38,9 @@ def main():
     page.setFont("Classroom", 22)
     page.drawString(15 * mm, 265 * mm, "Samsa  五人舞台")
     page.setFont("Classroom", 11)
-    page.drawString(15 * mm, 252 * mm, "微信扫码打开网页，选择图像 AR")
-    page.drawString(15 * mm, 243 * mm, "允许摄像头，对准下方方图，再点击播放")
-    page.drawString(15 * mm, 234 * mm, "局域网版需连接同一 Wi-Fi 并信任证书" if options.lan else "也可以直接选择自由观演")
+    page.drawString(15 * mm, 252 * mm, "微信扫码打开网页，点击进入演出")
+    page.drawString(15 * mm, 243 * mm, "允许摄像头，对准下方方图，开场后自动播放")
+    page.drawString(15 * mm, 234 * mm, "局域网版需连接同一 Wi-Fi 并信任证书" if options.lan else "单指环绕，双指缩放或平移，双击角色聚焦")
     page.setFont("Helvetica", 8)
     if pdfmetrics.stringWidth(options.url, "Helvetica", 8) < 130 * mm:
         page.drawString(15 * mm, 224 * mm, options.url)
