@@ -1,4 +1,4 @@
-import { AmbientLight, AnimationMixer, Light, LoopOnce, Mesh, Scene } from 'three';
+import { AmbientLight, AnimationMixer, DirectionalLight, Group, Light, LoopOnce, Scene } from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { checkClipDuration, durationTolerance, parseManifest, sampleLight } from './manifest.ts';
 
@@ -23,8 +23,8 @@ function loadAudio(audio: HTMLAudioElement, url: URL): Promise<void> {
   });
 }
 
-function loadModel(loader: GLTFLoader, url: URL) {
-  return loader.loadAsync(url.href).catch((error: unknown) => {
+function loadModel(loader: GLTFLoader, url: URL, progress: (loaded: number, total: number) => void) {
+  return loader.loadAsync(url.href, event => progress(event.loaded, event.total)).catch((error: unknown) => {
     throw new Error(`无法读取模型 ${url.pathname}`, { cause: error });
   });
 }
@@ -46,7 +46,7 @@ export function bindClip(asset: GLTF, clipName: string, offset: number, duration
   };
 }
 
-export async function loadShow(url: URL, audio: HTMLAudioElement) {
+export async function loadShow(url: URL, audio: HTMLAudioElement, progress = (_fraction: number) => {}) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`找不到演出清单（HTTP ${response.status}）`);
   const data = await response.json().catch(() => {
@@ -54,22 +54,54 @@ export async function loadShow(url: URL, audio: HTMLAudioElement) {
   });
   const manifest = parseManifest(data);
   const loader = new GLTFLoader();
+  const loads = Array.from({ length: manifest.cast.length + 2 }, () => 0);
+  function update(index: number, fraction: number) {
+    loads[index] = Math.max(loads[index], fraction);
+    progress(loads.reduce((sum, value) => sum + value, 0) / loads.length);
+  }
+  async function model(file: string, index: number) {
+    const asset = await loadModel(loader, new URL(file, url), (loaded, total) => {
+      if (total > 0) update(index, Math.min(0.95, loaded / total));
+    });
+    update(index, 1);
+    return asset;
+  }
   const [stage, cast] = await Promise.all([
-    loadModel(loader, new URL(manifest.stage.file, url)),
-    Promise.all(manifest.cast.map(member => loadModel(loader, new URL(member.file, url)))),
-    loadAudio(audio, new URL(manifest.audio, url)),
+    model(manifest.stage.file, 0),
+    Promise.all(manifest.cast.map((member, index) => model(member.file, index + 1))),
+    loadAudio(audio, new URL(manifest.audio, url)).then(() => update(loads.length - 1, 1)),
   ]);
   if (!Number.isFinite(audio.duration) || Math.abs(audio.duration - manifest.duration) > durationTolerance) {
     throw new Error(`音频长 ${audio.duration.toFixed(3)} 秒，与清单的 ${manifest.duration} 秒不符`);
   }
 
   const scene = new Scene();
-  scene.add(stage.scene, ...cast.map(asset => asset.scene));
+  const performance = new Group();
+  performance.add(stage.scene);
+  scene.add(performance);
   if (manifest.ambient > 0) scene.add(new AmbientLight(0xffffff, manifest.ambient));
+  if (manifest.tracking) {
+    const key = new DirectionalLight(0xffe7fa, 1.65);
+    key.position.set(3, 8, 7);
+    const fill = new DirectionalLight(0xb7b6ff, 0.85);
+    fill.position.set(-5, 5, -3);
+    scene.add(key, fill);
+  }
+
+  const actors = cast.map((asset, index) => {
+    const member = manifest.cast[index];
+    const group = new Group();
+    if (member.position) group.position.fromArray(member.position);
+    group.add(asset.scene);
+    performance.add(group);
+    const facing = member.facingBone ? group.getObjectByName(member.facingBone) : group;
+    if (!facing) throw new Error(`${member.name} 缺少机位骨骼 ${member.facingBone}`);
+    return { group, facing, name: member.name, isBone: Boolean(member.facingBone) };
+  });
 
   const poses = cast.map((asset, index) => {
     const member = manifest.cast[index];
-    return bindClip(asset, member.clip, member.offset, manifest.duration, member.name);
+    return bindClip(asset, member.clip, member.offset, manifest.motionEnd ?? manifest.duration, member.name);
   });
   const stageAnimation = manifest.stage.animation;
   if (stageAnimation) {
@@ -94,15 +126,10 @@ export async function loadShow(url: URL, audio: HTMLAudioElement) {
     return { light: named[0], keys: track.keys };
   });
 
-  scene.traverse(object => {
-    if (object instanceof Mesh) {
-      object.castShadow = true;
-      object.receiveShadow = true;
-    }
-  });
-
   return {
     scene,
+    performance,
+    actors,
     manifest,
     sample(seconds: number) {
       for (const pose of poses) pose(seconds);
