@@ -52,8 +52,23 @@
           <input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled />
           <output id="time" for="seek">0:00 / —:—</output>
         </div>
+        <button id="credits" type="button" class="credits">署名</button>
         <div id="status" class="visually-hidden" role="status" data-state="loading">正在加载演出</div>
       </footer>
+      <dialog id="credits-sheet" aria-labelledby="credits-title">
+        <h2 id="credits-title">演出署名</h2>
+        <ul>
+          <li>作词与作曲　てにをは（teniwoha）</li>
+          <li>演出音轨　25時、ナイトコードで。 × KAITO</li>
+          <li>独舞编舞与演出　ひかる</li>
+          <li>动作捕捉及 VMD　mobiusP</li>
+          <li>25 时初音未来模型　REMmaple</li>
+          <li>角色与原素材　SEGA、Colorful Palette、Crypton Future Media</li>
+          <li>三周年角色存档整理　Supermariobro16</li>
+          <li>舞台　tevy，Concert Stage v1</li>
+        </ul>
+        <form method="dialog"><button>关闭</button></form>
+      </dialog>
       <audio id="audio" preload="auto"></audio>
     </main>
     <script type="module" src="/src/main.ts"></script>

@@ -54,6 +54,10 @@ function showError(error: unknown) {
 }
 
 select('reload').addEventListener('click', () => location.reload());
+const creditsButton = select<HTMLButtonElement>('credits');
+const creditsSheet = select<HTMLDialogElement>('credits-sheet');
+creditsButton.hidden = typeof creditsSheet.showModal !== 'function';
+creditsButton.addEventListener('click', () => creditsSheet.showModal());
 const fullscreen = select<HTMLButtonElement>('fullscreen');
 fullscreen.hidden = !document.fullscreenEnabled;
 fullscreen.addEventListener('click', async () => {

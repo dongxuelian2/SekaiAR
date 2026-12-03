@@ -62,6 +62,12 @@ button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-vi
 .transport .play { background: #e8b9e5; color: #24142c; font-weight: 650; min-width: 4.1rem; }
 .transport input { min-width: 0; flex: 1; height: 2rem; accent-color: var(--accent); }
 .transport output { white-space: nowrap; color: #ecd8ef; font-size: 0.76rem; padding-right: 0.35rem; font-variant-numeric: tabular-nums; }
+.credits { position: absolute; right: 0; bottom: calc(100% + 0.4rem); min-height: 2rem; padding-block: 0.2rem; }
+#credits-sheet { max-width: min(92vw, 28rem); max-height: 85vh; color: inherit; background: #1f172a; border: 1px solid #b296c46b; border-radius: 1rem; }
+#credits-sheet::backdrop { background: #0e0819a8; }
+#credits-sheet h2 { margin-top: 0; font-size: 1.25rem; }
+#credits-sheet ul { padding-left: 1.2em; line-height: 1.65; }
+#credits-sheet form { display: flex; justify-content: flex-end; }
 .joystick { left: var(--left); bottom: calc(var(--bottom) + 8.2rem); width: 5.5rem; height: 5.5rem; border: 1px solid #ead2f576; border-radius: 50%; background: #22172bc4; touch-action: none; }
 .joystick span { display: block; position: absolute; top: 50%; left: 50%; width: 2.2rem; height: 2.2rem; transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid #e7c3f5bb; background: #e5b1e76b; pointer-events: none; }
 .notice { position: absolute; z-index: 4; top: 49%; left: 50%; transform: translate(-50%, -50%); width: min(calc(100% - 2rem), 24rem); padding: 1.3rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--panel); text-align: center; }

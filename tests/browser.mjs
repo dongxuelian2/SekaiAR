@@ -114,6 +114,9 @@ test('actual Samsa cast, mobile gestures, and MindAR tracking share one playback
   };
 
   await t.test('portrait, landscape, cast focus, orbit, zoom, joystick and seek', async () => {
+    await page.locator('#credits').tap();
+    await page.locator('#credits-sheet[open]').waitFor();
+    await page.locator('#credits-sheet button').tap();
     const front = await capture();
     await gesture.rotate();
     const rotated = await capture();
