@@ -10,7 +10,7 @@
   <body>
     <main id="theater" aria-label="《ザムザ》AR 观演区">
       <video id="camera" playsinline muted autoplay hidden></video>
-      <canvas id="stage" tabindex="0" aria-label="三维演出。左下拖动移动，右侧拖动看向四周，双指缩放，双击角色聚焦。" hidden></canvas>
+      <canvas id="stage" tabindex="0" aria-label="三维演出。转动手机或右侧拖动调整视角，左下拖动移动，双指缩放，双击角色聚焦。" hidden></canvas>
       <div class="shade" aria-hidden="true"></div>
       <header class="hud top">
         <div class="title">
@@ -37,10 +37,8 @@
       <footer class="hud bottom">
         <div class="view-actions">
           <label class="visually-hidden" for="cast">角色机位</label>
-          <select id="cast" disabled><option value="-1">角色机位</option></select>
+          <select id="cast" disabled><option value="" disabled selected>角色机位</option><option value="-1">全员机位</option></select>
           <button id="exit-focus" type="button" hidden>退出聚焦</button>
-          <button id="gyro" type="button" aria-pressed="false" disabled>随手机</button>
-          <button id="reset" type="button" disabled>全员</button>
         </div>
         <div class="transport" aria-label="播放控制">
           <button id="play" class="play" type="button" disabled>播放</button>

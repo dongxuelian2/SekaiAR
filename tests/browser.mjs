@@ -49,6 +49,11 @@ test('actual Samsa cast, mobile gestures, and MindAR tracking share one playback
   await mockMarkerCamera(page);
   await page.addInitScript(() => {
     window.cameraFrames = [];
+    window.motionRequests = [];
+    Object.defineProperty(DeviceOrientationEvent, 'requestPermission', { configurable: true, value: async () => {
+      window.motionRequests.push(navigator.userActivation.isActive);
+      return 'granted';
+    } });
     window.addEventListener('sekai-camera-frame', event => window.cameraFrames.push(event.detail));
   });
   const address = new URL(external ?? origin);
@@ -56,7 +61,8 @@ test('actual Samsa cast, mobile gestures, and MindAR tracking share one playback
   await page.goto(address.href);
   await page.locator('#status[data-state="entry"]').waitFor({ state: 'attached', timeout: 45000 });
   assert.deepEqual([...downloaded].sort(), ['ena.glb', 'kanade.glb', 'mafuyu.glb', 'miku.glb', 'mizuki.glb', 'stage-deck.glb']);
-  assert.deepEqual(await page.locator('#cast option').allTextContents(), ['角色机位', ...manifest.cast.map(actor => actor.name)]);
+  assert.deepEqual(await page.locator('#cast option').allTextContents(), ['角色机位', '全员机位', ...manifest.cast.map(actor => actor.name)]);
+  assert.equal(await page.locator('#gyro, #reset').count(), 0);
   const canvas = page.locator('#stage');
   const gesture = await dispatchTouch(page, canvas);
   const frame = () => page.evaluate(() => window.cameraFrames.at(-1));
@@ -88,6 +94,7 @@ test('actual Samsa cast, mobile gestures, and MindAR tracking share one playback
     await page.evaluate(() => { window.testCameraDenied = false; });
     await page.locator('#enter').tap();
     await page.waitForSelector('#tracking[data-state="scanning"]', { timeout: 50000 });
+    assert.deepEqual(await page.evaluate(() => window.motionRequests), [true]);
     assert.ok(await elapsed(page) < 0.05);
     await page.evaluate(() => { window.testMarkerVisible = true; });
     await page.waitForSelector('#theater[data-admission="opening"]', { timeout: 35000 });
@@ -103,16 +110,46 @@ test('actual Samsa cast, mobile gestures, and MindAR tracking share one playback
     assert.ok(overhead.position[1] - front.position[1] > 6);
   });
 
+  await t.test('phone motion defaults on, filters tremor, and yields to touch', async () => {
+    const send = (from, to, alpha = 0, jitter = 0) => page.evaluate(async ({ from, to, alpha, jitter }) => {
+      for (let sample = 0; sample <= 24; sample++) {
+        const amount = Math.min(1, sample / 12);
+        window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', {
+          alpha: alpha + jitter * (-1) ** sample, beta: from + (to - from) * amount, gamma: 0,
+        }));
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    }, { from, to, alpha, jitter });
+    const front = await frame();
+    await send(90, 90, 0, 0.35);
+    assert.ok(Math.abs((await frame()).yaw - front.yaw) < 0.005);
+    await send(90, 32);
+    await page.waitForFunction(() => window.cameraFrames.at(-1).pitch < -1.50);
+    await settle();
+    const overhead = await frame();
+    assert.ok(overhead.position[1] - front.position[1] > 7);
+    assert.ok(overhead.castScreen.every(([x, y]) => Math.abs(x) < 0.8 && Math.abs(y) < 0.85));
+    await send(32, 92);
+    await page.waitForFunction(() => window.cameraFrames.at(-1).pitch > -0.06);
+    await gesture.pinch(() => send(92, 32));
+    await settle();
+    const touched = await frame();
+    await send(32, 32);
+    assert.ok(Math.abs((await frame()).pitch - touched.pitch) < 0.015);
+    await page.locator('#cast').selectOption('-1');
+    await settle();
+  });
+
   await t.test('portrait and landscape gestures, simultaneous movement, stable focus and seek', async () => {
     await page.locator('#credits').tap();
     await page.locator('#credits-sheet[open]').waitFor();
     await page.locator('#credits-sheet button').tap();
     const front = await frame();
-    await gesture.rotate();
+    await gesture.rotate(54, 0);
     await page.waitForFunction(yaw => Math.abs(window.cameraFrames.at(-1).yaw - yaw) > 0.10, front.yaw);
     await settle();
     const rotated = await frame();
-    assert.ok(distance(rotated, front) < 0.005, 'right drag may only rotate the view');
+    assert.ok(distance(rotated, front) < 0.005, 'horizontal drag at stage level keeps the viewing position');
     assert.ok(Math.abs(rotated.pitch - front.pitch) < 0.075);
     await page.waitForTimeout(280);
     assert.ok(Math.abs((await frame()).yaw - rotated.yaw) < 0.004);
@@ -125,6 +162,12 @@ test('actual Samsa cast, mobile gestures, and MindAR tracking share one playback
     const travelled = await frame();
     assert.ok(distance(travelled, zoomed) > 0.2 && Math.abs(travelled.yaw - zoomed.yaw) > 0.055);
     assert.ok(!(await page.locator('#joystick').isVisible()));
+    await gesture.rotate(0, -310);
+    await gesture.rotate(0, -310);
+    await page.waitForFunction(() => window.cameraFrames.at(-1).pitch < -1.50);
+    await gesture.rotate(0, 310);
+    await gesture.rotate(0, 310);
+    await page.waitForFunction(() => window.cameraFrames.at(-1).pitch > -0.06);
     const still = await frame();
     await canvas.focus();
     await page.keyboard.down('w');
@@ -147,15 +190,14 @@ test('actual Samsa cast, mobile gestures, and MindAR tracking share one playback
     assert.ok(distance(await frame(), manuallyFramed) < 0.02);
     assert.equal(await page.locator('#cast').inputValue(), '1');
     await page.locator('#exit-focus').tap();
-    assert.equal(await page.locator('#cast').inputValue(), '-1');
-    assert.equal(await page.locator('#gyro').getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.locator('#cast').inputValue(), '');
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.locator('#reset').tap();
+    await page.locator('#cast').selectOption('-1');
     const playButton = await page.locator('#play').boundingBox();
     assert.ok(playButton && playButton.y + playButton.height <= 390);
     for (const [width, height] of [[568, 320], [844, 390]]) {
       await page.setViewportSize({ width, height });
-      for (const id of ['play', 'restart', 'seek', 'cast', 'gyro', 'reset', 'toggle-hud']) {
+      for (const id of ['play', 'restart', 'seek', 'cast', 'toggle-hud']) {
         const bounds = await page.locator(`#${id}`).boundingBox();
         assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width &&
           bounds.y >= 0 && bounds.y + bounds.height <= height, `${id} fits ${width}×${height}`);
@@ -185,7 +227,7 @@ test('actual Samsa cast, mobile gestures, and MindAR tracking share one playback
     await page.locator('#toggle-hud').tap();
     const detected = await page.evaluate(() => document.querySelector('#tracking').dataset.state);
     assert.equal(detected, 'tracking');
-    await page.locator('#reset').tap();
+    await page.locator('#cast').selectOption('-1');
 
     await settle();
   });
@@ -235,6 +277,32 @@ test('actual Samsa cast, mobile gestures, and MindAR tracking share one playback
     assert.deepEqual(outgoing, []);
     assert.deepEqual(errors, []);
   });
+
+  await t.test('the selected performer gets a close shot after a continuous approach on both orientations', async () => {
+    await seekTo(page, 4);
+    for (const [width, height] of [[390, 844], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      await page.locator('#cast').selectOption('-1');
+      await settle();
+      const front = await frame();
+      for (let index = 0; index < manifest.cast.length; index++) {
+        const before = await frame();
+        await page.locator('#cast').selectOption(String(index));
+        await page.waitForFunction(({ index, before }) => {
+          const frame = window.cameraFrames.at(-1);
+          return frame.focus === index && frame.now > before + 2800;
+        }, { index, before: before.now });
+        await settle();
+        const close = await frame();
+        assert.ok(close.position[2] < front.position[2] - 3, `dolly distance for actor ${index} at ${width}×${height}`);
+        assert.ok(Math.abs(close.castScreen[index][0]) < 0.28);
+        assert.ok(Math.abs(close.pitch) < 0.01 && Math.abs(close.yaw) < 0.03);
+        if (process.env.SEKAI_FOCUS_SCREENSHOTS) {
+          await page.screenshot({ path: `${process.env.SEKAI_FOCUS_SCREENSHOTS}/${width}x${height}-${index + 1}.png` });
+        }
+      }
+    }
+  });
   if (process.env.SEKAI_CAMERA_TRACE) {
     const frames = await page.evaluate(() => window.cameraFrames);
     await writeFile(process.env.SEKAI_CAMERA_TRACE, JSON.stringify(frames));
@@ -249,15 +317,25 @@ test('plays the original 214-second vocal track through without seeking', {
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
   await mockMarkerCamera(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(DeviceOrientationEvent, 'requestPermission', { configurable: true, value: async () => {
+      window.motionDenied = true;
+      return 'denied';
+    } });
+  });
   await page.goto(external ?? origin);
   await page.locator('#enter').tap();
   await page.waitForSelector('#status[data-state="playing"]', { state: 'attached', timeout: 45000 });
+  assert.equal(await page.evaluate(() => window.motionDenied), true);
   await page.evaluate(() => {
     window.transportEvents = [];
     const audio = document.querySelector('audio');
     for (const type of ['seeking', 'error', 'ended']) audio.addEventListener(type, () => window.transportEvents.push(type));
   });
   const stage = page.locator('#stage');
+  const touch = await dispatchTouch(page, stage);
+  await touch.rotate();
+  await page.locator('#cast').selectOption('2');
   const samples = [];
   for (const seconds of [4, 103, 202]) {
     await page.waitForFunction(value => document.querySelector('audio').currentTime >= value, seconds, { timeout: 115000 });

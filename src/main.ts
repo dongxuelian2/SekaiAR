@@ -19,11 +19,10 @@ const notice = select('notice');
 const loading = select<HTMLProgressElement>('loading');
 const enter = select<HTMLButtonElement>('enter');
 const cast = select<HTMLSelectElement>('cast');
-const gyro = select<HTMLButtonElement>('gyro');
 const exitFocus = select<HTMLButtonElement>('exit-focus');
-const reset = select<HTMLButtonElement>('reset');
 const tracking = select('tracking');
 const scanFrame = select('scan-frame');
+const transport = select('seek').closest<HTMLElement>('.transport')!;
 const manifestURL = new URL('concert-assets/samsa-r1/manifest.json', document.baseURI);
 
 function setStatus(state: string, label: string) {
@@ -104,23 +103,9 @@ async function start() {
     }
   });
   const viewer = new Viewer(canvas, select('joystick'), show.manifest.view, show.actors, imageAR.camera, index => {
-    cast.value = String(index);
+    cast.value = index < 0 ? '' : String(index);
     theater.dataset.focus = String(index);
     exitFocus.hidden = index < 0;
-  });
-  gyro.hidden = !window.DeviceOrientationEvent;
-  gyro.addEventListener('click', async () => {
-    gyro.disabled = true;
-    const requested = gyro.getAttribute('aria-pressed') !== 'true';
-    const active = await viewer.setMotionControls(requested);
-    gyro.setAttribute('aria-pressed', String(active));
-    gyro.disabled = false;
-    if (requested && !active) {
-      clearTimeout(hintTimer);
-      tracking.textContent = '当前浏览器无法使用手机角度';
-      tracking.hidden = false;
-      hintTimer = window.setTimeout(() => { tracking.hidden = true; }, 2300);
-    }
   });
   for (const [index, actor] of show.actors.entries()) cast.add(new Option(actor.name, String(index)));
   viewer.setEnabled(false);
@@ -242,6 +227,7 @@ async function start() {
     }
     notice.hidden = true;
     theater.dataset.admission = opened ? 'live' : 'scanning';
+    void viewer.requestMotionControls();
     if (!opened && !unlocking) unlocking = unlockAudio();
     try {
       await imageAR.start();
@@ -260,7 +246,7 @@ async function start() {
     opened = true;
     theater.dataset.admission = 'live';
     viewer.setEnabled(true);
-    play.disabled = restart.disabled = reset.disabled = seek.disabled = cast.disabled = gyro.disabled = false;
+    play.disabled = restart.disabled = seek.disabled = cast.disabled = false;
     updateTransport();
     await resume(true, true);
   }
@@ -286,7 +272,8 @@ async function start() {
       height = nextHeight;
       const ratio = Math.min(devicePixelRatio, 1.15) * quality;
       renderer.setDrawingBufferSize(width, height, ratio);
-      viewer.director.resize(width, height);
+      viewer.director.resize(width, height, theater.hasAttribute('data-clean') ? 0 :
+        canvas.getBoundingClientRect().bottom - transport.getBoundingClientRect().top);
       bufferSizeDirty = false;
     }
     if (width && height && (viewportChanged || cameraProjectionDirty)) {
@@ -367,12 +354,15 @@ async function start() {
     if (event.persisted) showEntry('继续观演', '重新开启摄像头，恢复舞台定位。', '继续观演');
   });
   enter.addEventListener('click', () => void admit());
-  cast.addEventListener('change', () => viewer.focusActor(Number(cast.value)));
+  cast.addEventListener('change', () => {
+    if (cast.value === '-1') viewer.reset();
+    else if (cast.value) viewer.focusActor(Number(cast.value));
+  });
   exitFocus.addEventListener('click', () => viewer.focusActor(-1));
-  reset.addEventListener('click', () => viewer.reset());
   const hide = select('toggle-hud');
   hide.addEventListener('click', () => {
     const hidden = theater.toggleAttribute('data-clean');
+    bufferSizeDirty = true;
     hide.textContent = hidden ? '显示' : '隐藏';
     hide.setAttribute('aria-label', hidden ? '显示控制' : '隐藏控制');
     hide.setAttribute('aria-pressed', String(hidden));
@@ -380,13 +370,13 @@ async function start() {
   });
   window.addEventListener('keydown', event => {
     if (event.key === 'Escape' && theater.hasAttribute('data-clean')) hide.click();
-    else if (event.key === 'Escape' && opened && cast.value !== '-1') viewer.focusActor(-1);
+    else if (event.key === 'Escape' && opened && cast.value) viewer.focusActor(-1);
   });
 
   select('title').textContent = show.manifest.title;
   select('credit').textContent = show.manifest.credit;
   seek.max = String(end);
-  showEntry('准备入场', '允许相机后，对准 A4 识别图。入场后，左下拖动移动，右侧拖动转向。', '进入演出');
+  showEntry('准备入场', '允许相机后，对准 A4 识别图。入场后可转动手机或拖动屏幕调整视角。', '进入演出');
   theater.dataset.admission = 'entry';
   canvas.hidden = false;
   setStatus('entry', '等待入场');

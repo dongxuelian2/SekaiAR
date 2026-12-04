@@ -1,4 +1,4 @@
-import { Euler, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3, type Object3D } from 'three';
+import { Euler, MathUtils, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3, type Object3D } from 'three';
 import { CameraDirector } from './camera-director.ts';
 import type { FocusTrajectory } from './focus-trajectory.ts';
 import type { Manifest } from './manifest.ts';
@@ -22,6 +22,7 @@ const dragSlop = 5;
 const movementKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 const xAxis = new Vector3(1, 0, 0);
 const zAxis = new Vector3(0, 0, 1);
+const deadband = (difference: number, threshold: number) => Math.sign(difference) * Math.max(0, Math.abs(difference) - threshold);
 
 export class Viewer {
   readonly director: CameraDirector;
@@ -32,15 +33,16 @@ export class Viewer {
   private readonly keys = new Set<string>();
   private readonly direction = new Vector3();
   private readonly rotation = new Quaternion();
+  private readonly previousRotation = new Quaternion();
   private readonly correction = new Quaternion();
   private readonly angles = new Euler(0, 0, 0, 'YXZ');
   private readonly stick = new Vector2();
   private tap?: { time: number; x: number; y: number; actor: number };
-  private orientationSample?: { yaw: number; pitch: number; screen: number };
+  private orientationSample?: { time: number; screen: number; rawYaw: number; yaw: number; pitch: number; sentYaw: number; sentPitch: number };
   private pendingFocus?: number;
   private pinchDistance = 0;
   private enabled = false;
-  private motionEnabled = false;
+  private motionRequested = false;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly joystick: HTMLElement,
     view: Manifest['view'], actors: Actor[], private readonly pickingCamera: PerspectiveCamera,
@@ -57,6 +59,7 @@ export class Viewer {
       if (!this.enabled || !movementKeys.includes(event.code) ||
           (event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(event.target.tagName))) return;
       this.keys.add(event.code);
+      this.orientationSample = undefined;
       event.preventDefault();
     });
     window.addEventListener('keyup', event => { this.keys.delete(event.code); });
@@ -89,20 +92,17 @@ export class Viewer {
     this.onFocus(index);
   }
 
-  async setMotionControls(active: boolean) {
-    this.orientationSample = undefined;
-    window.removeEventListener('deviceorientation', this.orientation);
-    this.motionEnabled = false;
-    if (!active || !window.DeviceOrientationEvent) return false;
-    const orientation = DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> };
+  async requestMotionControls() {
+    if (this.motionRequested) return;
+    this.motionRequested = true;
+    const orientation = window.DeviceOrientationEvent as (typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> }) | undefined;
+    if (!orientation) return;
     try {
-      if (orientation.requestPermission && await orientation.requestPermission() !== 'granted') return false;
+      if (orientation.requestPermission && await orientation.requestPermission() !== 'granted') return;
       window.addEventListener('deviceorientation', this.orientation);
-      this.motionEnabled = true;
     } catch {
-      return false;
+      // Touch remains available when the browser blocks sensors.
     }
-    return this.motionEnabled;
   }
 
   update(delta: number, seconds: number) {
@@ -125,26 +125,40 @@ export class Viewer {
   };
 
   private orientation = (event: DeviceOrientationEvent) => {
-    if (!this.enabled || event.alpha === null || event.beta === null || event.gamma === null) return;
+    if (!this.enabled || document.hidden || this.contacts.size || this.keys.size ||
+        event.alpha === null || event.beta === null || event.gamma === null ||
+        ![event.alpha, event.beta, event.gamma].every(Number.isFinite)) return;
     const screenAngle = screen.orientation?.angle ?? (window as Window & { orientation?: number }).orientation ?? 0;
     this.angles.set(event.beta * radians, event.alpha * radians, -event.gamma * radians);
     this.rotation.setFromEuler(this.angles).multiply(this.correction.setFromAxisAngle(xAxis, -Math.PI / 2))
       .multiply(this.correction.setFromAxisAngle(zAxis, -screenAngle * radians));
     this.direction.set(0, 0, -1).applyQuaternion(this.rotation);
-    const sample = { yaw: Math.atan2(this.direction.x, -this.direction.z),
-      pitch: Math.asin(Math.max(-1, Math.min(1, this.direction.y))), screen: screenAngle };
-    const previous = this.orientationSample;
-    if (previous && previous.screen === screenAngle && !this.contacts.size && !this.keys.size) {
-      const yaw = Math.atan2(Math.sin(sample.yaw - previous.yaw), Math.cos(sample.yaw - previous.yaw));
-      const pitch = sample.pitch - previous.pitch;
-      if (Math.hypot(yaw, pitch) < 0.016) return;
-      if (Math.hypot(yaw, pitch) < 0.45) this.director.look(yaw * 0.78, pitch * 0.43);
+    const pitch = Math.asin(MathUtils.clamp(this.direction.y, -1, 1));
+    const sample = this.orientationSample;
+    const seconds = (event.timeStamp - (sample?.time ?? 0)) / 1000;
+    if (!sample || sample.screen !== screenAngle || seconds > 0.35 || this.rotation.angleTo(this.previousRotation) > 0.65) {
+      this.orientationSample = { time: event.timeStamp, screen: screenAngle, rawYaw: 0, yaw: 0, pitch, sentYaw: 0, sentPitch: pitch };
+    } else {
+      // Use incremental rotation around world up to avoid a heading jump at the vertical pole.
+      this.correction.copy(this.previousRotation).invert().premultiply(this.rotation);
+      const sign = Math.sign(this.correction.w) || 1;
+      sample.rawYaw -= 2 * Math.atan2(this.correction.y * sign, this.correction.w * sign);
+      const mix = 1 - Math.exp(-Math.max(0, seconds) / 0.095);
+      sample.yaw = MathUtils.lerp(sample.yaw, sample.rawYaw, mix);
+      sample.pitch = MathUtils.lerp(sample.pitch, pitch, mix);
+      const yaw = deadband(sample.yaw - sample.sentYaw, 0.020);
+      const tilt = deadband(sample.pitch - sample.sentPitch, 0.018);
+      if (yaw || tilt) this.director.motionLook(yaw * 0.92, tilt * 1.72);
+      sample.sentYaw += yaw;
+      sample.sentPitch += tilt;
+      sample.time = event.timeStamp;
     }
-    this.orientationSample = sample;
+    this.previousRotation.copy(this.rotation);
   };
 
   private down = (event: PointerEvent) => {
     if (!this.enabled || event.button !== 0) return;
+    this.orientationSample = undefined;
     const bounds = this.canvas.getBoundingClientRect();
     const stick = event.pointerType === 'touch' && !this.contacts.size &&
       event.clientX < bounds.left + bounds.width * (bounds.width > bounds.height ? 0.33 : 0.42) &&
@@ -191,7 +205,7 @@ export class Viewer {
       this.pinchDistance = distance;
     } else if (!distance) {
       const scale = Math.max(0.7, Math.min(1.2, 420 / Math.min(this.canvas.clientWidth, this.canvas.clientHeight)));
-      this.director.look(-dx * 0.00335 * scale, dy * 0.00205 * scale);
+      this.director.look(-dx * 0.00335 * scale, dy * 2.35 / this.canvas.clientHeight);
     }
   };
 
@@ -235,6 +249,7 @@ export class Viewer {
 
   private wheel = (event: WheelEvent) => {
     if (!this.enabled) return;
+    this.orientationSample = undefined;
     event.preventDefault();
     const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.canvas.clientHeight : 1);
     this.director.enlarge(-Math.max(-0.33, Math.min(0.33, pixels * 0.0015)));

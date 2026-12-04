@@ -56,7 +56,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-vi
 #theater[data-clean] .top { justify-content: flex-end; }
 #theater[data-clean] #toggle-hud { background: #1913229c; }
 .bottom { left: var(--left); right: var(--right); bottom: var(--bottom); display: grid; justify-items: center; gap: 0.38rem; pointer-events: none; }
-.view-actions { justify-self: end; }
+.view-actions { position: fixed; top: calc(var(--top) + 3.05rem); right: var(--right); }
 .view-actions button, .view-actions select { padding-inline: 0.6rem; }
 .transport { display: flex; align-items: center; gap: 0.5rem; padding: 0.42rem; width: min(100%, 43rem); border-radius: 0.96rem; border: 1px solid var(--border); background: var(--panel); }
 .transport .play { background: #e8b9e5; color: #24142c; font-weight: 650; min-width: 4.1rem; }
@@ -78,7 +78,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-vi
 #joystick, .move-guide { position: absolute; z-index: 1; pointer-events: none; }
 #joystick { top: var(--stick-y); left: var(--stick-x); display: grid; place-items: center; width: 86px; height: 86px; transform: translate(-50%, -50%); border: 1px solid #fff5ffaa; border-radius: 50%; background: #20172779; }
 #joystick span { width: 33px; height: 33px; border-radius: 50%; transform: translate(var(--thumb-x), var(--thumb-y)); background: #f3d5f4d9; box-shadow: 0 0 10px #18101891; }
-.move-guide { left: var(--left); bottom: calc(var(--bottom) + 7.65rem); border: 1px solid #fff5ff4d; border-radius: 50%; width: 46px; height: 46px; display: none; place-items: center; font-size: 0.7rem; background: #1a142080; }
+.move-guide { left: var(--left); bottom: calc(var(--bottom) + 4.35rem); border: 1px solid #fff5ff4d; border-radius: 50%; width: 46px; height: 46px; display: none; place-items: center; font-size: 0.7rem; background: #1a142080; }
 @media (any-pointer: coarse) { .move-guide { display: grid; } }
 #joystick:not([hidden]) + .move-guide { visibility: hidden; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -94,7 +94,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-vi
   :root { --bottom: max(0.4rem, env(safe-area-inset-bottom)); --top: max(0.4rem, env(safe-area-inset-top)); }
   .title h1 { font-size: clamp(1.35rem, 5.8vh, 2.25rem); }
   .bottom { position: static; }
-  .view-actions { position: absolute; top: calc(var(--top) + 3.05rem); right: var(--right); }
   .transport { position: absolute; bottom: var(--bottom); left: 50%; transform: translateX(-50%); width: min(68vw, 35rem); padding: 0.22rem; }
   .move-guide { bottom: calc(var(--bottom) + 3.3rem); }
   .notice { max-height: calc(100% - var(--top) - var(--bottom)); overflow: auto; }

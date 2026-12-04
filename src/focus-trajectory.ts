@@ -1,4 +1,5 @@
 import { Matrix4, PropertyBinding, Vector3, type AnimationClip, type Interpolant, type KeyframeTrack, type Object3D } from 'three';
+import type { FocusFraming } from './focus-framing.ts';
 
 const rate = 12;
 const sigma = 0.38;
@@ -9,6 +10,7 @@ export interface FocusTrajectory {
   raw: Float32Array;
   positions: Float32Array;
   rate: number;
+  framing?: FocusFraming;
 }
 
 export function buildFocusTrajectory(root: Object3D, reference: Object3D, clip: AnimationClip,

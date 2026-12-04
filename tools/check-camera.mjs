@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Quaternion, Vector3 } from 'three';
+import { Group, Mesh, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CameraDirector } from '../src/camera-director.ts';
 import { buildFocusTrajectory, readFocusPosition } from '../src/focus-trajectory.ts';
+import { buildFocusFraming } from '../src/focus-framing.ts';
+import { bindClip } from '../src/show.ts';
 
 const input = process.argv[2] ?? 'dist/concert-assets/samsa-r1';
 const output = process.argv[3] ?? 'artifacts/camera-direction';
@@ -15,23 +17,16 @@ const rate = 60;
 const point = new Vector3();
 const modes = ['baked', 'causal'];
 
-async function motionOnlyGLB(file, referenceName) {
+async function untexturedGLB(file) {
   const source = await readFile(join(input, file));
   const length = source.readUInt32LE(12);
   const document = JSON.parse(source.subarray(20, 20 + length));
   const data = source.subarray(20 + length);
-  const reference = document.nodes.findIndex(node => node.name === referenceName);
-  assert.ok(reference >= 0, `${file} contains ${referenceName}`);
-  const chain = new Set();
-  for (let node = reference; node >= 0; node = document.nodes.findIndex(parent => parent.children?.includes(node))) chain.add(node);
-  for (const { channels, samplers } of document.animations) assert.ok(channels.length && samplers.length);
-  for (const animation of document.animations) {
-    animation.channels = animation.channels.filter(({ target }) => chain.has(target.node) && target.path !== 'weights');
+  // Keep the actual skin, vertices and morphs. Images are unnecessary for CPU projection.
+  for (const { primitives } of document.meshes) {
+    for (const primitive of primitives) delete primitive.material;
   }
-  // Parse the original GLB accessors with Three. Skip geometry and textures in this CPU-only run.
-  document.nodes = document.nodes.map(({ name, translation, rotation, scale, matrix, children }) =>
-    ({ name, translation, rotation, scale, matrix, children }));
-  for (const key of ['meshes', 'skins', 'images', 'textures', 'samplers', 'materials', 'extensionsUsed', 'extensionsRequired']) delete document[key];
+  for (const key of ['images', 'textures', 'samplers', 'materials', 'extensionsUsed', 'extensionsRequired']) delete document[key];
   const json = Buffer.from(JSON.stringify(document));
   const paddedLength = Math.ceil(json.length / 4) * 4;
   const glb = Buffer.alloc(20 + paddedLength + data.length, 0x20);
@@ -44,17 +39,25 @@ async function motionOnlyGLB(file, referenceName) {
 }
 
 const cast = await Promise.all(manifest.cast.map(async member => {
-  const asset = await motionOnlyGLB(member.file, member.facingBone);
+  const asset = await untexturedGLB(member.file);
   const clip = asset.animations.find(animation => animation.name === member.clip);
   const reference = asset.scene.getObjectByName(member.facingBone);
-  const trajectory = buildFocusTrajectory(asset.scene, reference, clip, member.offset, end, new Vector3(...member.position));
+  assert.ok(reference, `${member.file} contains ${member.facingBone}`);
+  const group = new Group();
+  group.position.fromArray(member.position);
+  group.add(asset.scene);
+  const meshes = [];
+  group.traverse(object => { if (object instanceof Mesh && object.visible) meshes.push(object); });
+  const pose = bindClip(asset, member.clip, member.offset, end, member.name);
+  const trajectory = buildFocusTrajectory(asset.scene, reference, clip, member.offset, end, group.position);
+  trajectory.framing = await buildFocusFraming(group, pose, trajectory, end);
   const causal = new Float32Array(trajectory.raw.length);
   const alpha = 1 - Math.exp(-1 / (trajectory.rate * 0.40));
   causal.set(trajectory.raw.subarray(0, 2));
   for (let i = 2; i < causal.length; ++i) causal[i] = causal[i - 2] + alpha * (trajectory.raw[i] - causal[i - 2]);
   const tracks = Object.fromEntries(clip.tracks.filter(track => track.name.startsWith(`${reference.name}.`))
     .map(track => [track.name.split('.').at(-1), track.createInterpolant()]));
-  return { member, trajectory, causal, tracks };
+  return { member, trajectory, causal, tracks, group, pose, meshes };
 }));
 
 const percentile = (values, probability) => values.toSorted((a, b) => a - b)[Math.floor((values.length - 1) * probability)];
@@ -63,12 +66,30 @@ const delta = (a, b) => Math.hypot(...a.map((value, i) => value - b[i]));
 const rows = [['mode', 'aspect', 'zoom', 'actor', 's', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'speed', 'acceleration', 'jerk', 'angularSpeed', 'actorScreenX', 'actorScreenY', 'hipYSpeed', 'hipAngularSpeed'].join(',')];
 const results = [];
 
+function projectActor(actor, seconds, camera, inset) {
+  actor.pose(seconds);
+  actor.group.updateMatrixWorld(true);
+  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+  for (const mesh of actor.meshes) {
+    for (let vertex = 0; vertex < mesh.geometry.attributes.position.count; vertex++) {
+      mesh.getVertexPosition(vertex, point).applyMatrix4(mesh.matrixWorld).project(camera);
+      left = Math.min(left, point.x);
+      right = Math.max(right, point.x);
+      bottom = Math.min(bottom, point.y);
+      top = Math.max(top, point.y);
+    }
+  }
+  return { height: (top - bottom) / (2 * (1 - inset)), edge: Math.max(-left, right, (inset - bottom) / (1 - inset),
+    (top - inset) / (1 - inset)) };
+}
+
 for (const mode of modes) {
   const trajectories = cast.map(({ trajectory, causal }) => mode === 'causal' ? { ...trajectory, positions: causal } : trajectory);
-  for (const [width, height, zoom] of [[390, 844, 1], [844, 390, 1], [390, 844, 2.15], [844, 390, 2.15]]) {
+  for (const [width, height, zoom] of [[390, 844, 1], [568, 320, 1], [844, 390, 1], [390, 844, 2.15], [844, 390, 2.15]]) {
     for (const [index, actor] of cast.entries()) {
       const director = new CameraDirector(manifest.view, trajectories);
-      director.resize(width, height);
+      const inset = height > width ? 63 : 59;
+      director.resize(width, height, inset);
       director.focus(index);
       director.enlarge(Math.log(zoom));
       for (let i = 0; i < 240; ++i) director.update(1 / rate, 0);
@@ -78,7 +99,7 @@ for (const mode of modes) {
       let previous = director.snapshot();
       let previousAcceleration = [0, 0, 0];
       const speed = [], acceleration = [], jerk = [], rotation = [], screen = [];
-      const peaks = [];
+      const peaks = [], fullBody = [];
       for (let frame = 1; frame <= Math.ceil(end * rate); ++frame) {
         const seconds = Math.min(end, frame / rate);
         director.update(1 / rate, seconds);
@@ -107,14 +128,24 @@ for (const mode of modes) {
         rows.push([mode, `${width}x${height}`, zoom, actor.member.file, seconds, ...camera.position, ...camera.velocity, speedNow,
           accelerationNow, jerkNow, angularSpeed, point.x, point.y, hipYSpeed, hipAngularSpeed]
           .map(value => typeof value === 'number' ? value.toFixed(5) : value).join(','));
+        if (mode === 'baked' && zoom === 1 && (frame % 8 === 0 || frame % 15 === 0)) {
+          fullBody.push({ seconds, ...projectActor(actor, seconds, director.camera, inset / height) });
+        }
       }
       const strongest = (field) => peaks.toSorted((a, b) => b[field] - a[field])[0];
-      results.push({ mode, actor: actor.member.name, width, height, zoom, speed: metric(speed), acceleration: metric(acceleration),
+      const framing = fullBody.length ? { samples: fullBody.length, medianHeight: percentile(fullBody.map(pose => pose.height), 0.5),
+        worst: fullBody.toSorted((a, b) => b.edge - a.edge)[0], outside: fullBody.filter(pose => pose.edge > 1).length } : undefined;
+      results.push({ mode, actor: actor.member.name, width, height, zoom, framing, speed: metric(speed), acceleration: metric(acceleration),
         jerk: metric(jerk), angularSpeed: metric(rotation), screenX: metric(screen), outside: screen.filter(value => value > 1).length,
         strongestVertical: strongest('hipYSpeed'), strongestTurn: strongest('hipAngularSpeed') });
       assert.ok(Math.max(...acceleration) <= 5.51, 'tracking acceleration bound');
       assert.ok(Math.max(...rotation) < 12, 'tracking angular stability');
       assert.ok(screen.every(value => value < 0.90), 'composition reference stays inside the viewport');
+      if (framing) {
+        assert.ok(framing.worst.edge < 1.01, `${actor.member.name} exceeds the full-body frame at ${width}×${height}`);
+        if (width > height) assert.ok(framing.medianHeight >= 0.85 && framing.medianHeight <= 0.90,
+          `${actor.member.name} should fill 85–90% of the usable landscape height`);
+      }
     }
   }
 }
@@ -154,4 +185,5 @@ const comparison = Object.fromEntries(modes.map(mode => {
     [key, { worstP95: Math.max(...runs.map(run => run[key].p95)), peak: Math.max(...runs.map(run => run[key].max)) }]))];
 }));
 await writeFile(join(output, 'camera-report.json'), JSON.stringify({ end, rate, frameRate, comparison, results }, null, 2) + '\n');
-console.log(JSON.stringify({ end, frameRate, comparison }, null, 2));
+console.log(JSON.stringify({ end, frameRate, comparison, framing: results.filter(run => run.framing).map(({ actor, width, height, framing }) =>
+  ({ actor, width, height, ...framing })) }, null, 2));

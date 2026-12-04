@@ -2,6 +2,7 @@ import { AmbientLight, AnimationMixer, DirectionalLight, Group, Light, LoopOnce,
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { checkClipDuration, durationTolerance, parseManifest, sampleLight } from './manifest.ts';
 import { buildFocusTrajectory } from './focus-trajectory.ts';
+import { buildFocusFraming } from './focus-framing.ts';
 
 function loadAudio(audio: HTMLAudioElement, url: URL): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -40,8 +41,11 @@ function selectClip(asset: GLTF, clipName: string, offset: number, duration: num
 }
 
 export function bindClip(asset: GLTF, clipName: string, offset: number, duration: number, label: string) {
-  const clip = selectClip(asset, clipName, offset, duration, label);
-  const mixer = new AnimationMixer(asset.scene);
+  return bindPose(asset.scene, selectClip(asset, clipName, offset, duration, label), offset);
+}
+
+function bindPose(scene: GLTF['scene'], clip: GLTF['animations'][number], offset: number) {
+  const mixer = new AnimationMixer(scene);
   const action = mixer.clipAction(clip).setLoop(LoopOnce, 1).play();
   action.paused = true;
   return (seconds: number) => {
@@ -93,7 +97,7 @@ export async function loadShow(url: URL, audio: HTMLAudioElement, progress = (_f
     scene.add(key, fill);
   }
 
-  const actors = cast.map((asset, index) => {
+  const actors = await Promise.all(cast.map(async (asset, index) => {
     const member = manifest.cast[index];
     const group = new Group();
     if (member.position) group.position.fromArray(member.position);
@@ -104,13 +108,12 @@ export async function loadShow(url: URL, audio: HTMLAudioElement, progress = (_f
     const end = manifest.motionEnd ?? manifest.duration;
     const clip = selectClip(asset, member.clip, member.offset, end, member.name);
     const trajectory = buildFocusTrajectory(asset.scene, facing === group ? asset.scene : facing, clip, member.offset, end, group.position);
-    return { group, name: member.name, trajectory };
-  });
+    const pose = bindPose(asset.scene, clip, member.offset);
+    trajectory.framing = await buildFocusFraming(group, pose, trajectory, end);
+    return { group, name: member.name, trajectory, pose };
+  }));
 
-  const poses = cast.map((asset, index) => {
-    const member = manifest.cast[index];
-    return bindClip(asset, member.clip, member.offset, manifest.motionEnd ?? manifest.duration, member.name);
-  });
+  const poses = actors.map(actor => actor.pose);
   const stageAnimation = manifest.stage.animation;
   if (stageAnimation) {
     poses.push(bindClip(stage, stageAnimation.clip, stageAnimation.offset, manifest.duration, '舞台'));
