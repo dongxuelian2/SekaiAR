@@ -1,6 +1,7 @@
 import { AmbientLight, AnimationMixer, DirectionalLight, Group, Light, LoopOnce, Scene } from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { checkClipDuration, durationTolerance, parseManifest, sampleLight } from './manifest.ts';
+import { buildFocusTrajectory } from './focus-trajectory.ts';
 
 function loadAudio(audio: HTMLAudioElement, url: URL): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -29,13 +30,17 @@ function loadModel(loader: GLTFLoader, url: URL, progress: (loaded: number, tota
   });
 }
 
-export function bindClip(asset: GLTF, clipName: string, offset: number, duration: number, label: string) {
+function selectClip(asset: GLTF, clipName: string, offset: number, duration: number, label: string) {
   const clips = asset.animations.filter(clip => clip.name === clipName);
   if (clips.length !== 1 || clips[0].tracks.length === 0) {
     throw new Error(`${label} 需要唯一且非空的动画 ${clipName}`);
   }
-  const clip = clips[0];
-  checkClipDuration(clip.duration, offset, duration, label);
+  checkClipDuration(clips[0].duration, offset, duration, label);
+  return clips[0];
+}
+
+export function bindClip(asset: GLTF, clipName: string, offset: number, duration: number, label: string) {
+  const clip = selectClip(asset, clipName, offset, duration, label);
   const mixer = new AnimationMixer(asset.scene);
   const action = mixer.clipAction(clip).setLoop(LoopOnce, 1).play();
   action.paused = true;
@@ -47,7 +52,7 @@ export function bindClip(asset: GLTF, clipName: string, offset: number, duration
 }
 
 export async function loadShow(url: URL, audio: HTMLAudioElement, progress = (_fraction: number) => {}) {
-  const response = await fetch(url);
+  const response = await fetch(url, { cache: 'no-cache' });
   if (!response.ok) throw new Error(`找不到演出清单（HTTP ${response.status}）`);
   const data = await response.json().catch(() => {
     throw new Error('找不到有效的演出清单');
@@ -96,7 +101,10 @@ export async function loadShow(url: URL, audio: HTMLAudioElement, progress = (_f
     performance.add(group);
     const facing = member.facingBone ? group.getObjectByName(member.facingBone) : group;
     if (!facing) throw new Error(`${member.name} 缺少机位骨骼 ${member.facingBone}`);
-    return { group, facing, name: member.name, isBone: Boolean(member.facingBone) };
+    const end = manifest.motionEnd ?? manifest.duration;
+    const clip = selectClip(asset, member.clip, member.offset, end, member.name);
+    const trajectory = buildFocusTrajectory(asset.scene, facing === group ? asset.scene : facing, clip, member.offset, end, group.position);
+    return { group, name: member.name, trajectory };
   });
 
   const poses = cast.map((asset, index) => {

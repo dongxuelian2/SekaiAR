@@ -10,7 +10,7 @@
   <body>
     <main id="theater" aria-label="《ザムザ》AR 观演区">
       <video id="camera" playsinline muted autoplay hidden></video>
-      <canvas id="stage" tabindex="0" aria-label="三维演出。双击角色聚焦，双击空白退出。" hidden></canvas>
+      <canvas id="stage" tabindex="0" aria-label="三维演出。左下拖动移动，右侧拖动看向四周，双指缩放，双击角色聚焦。" hidden></canvas>
       <div class="shade" aria-hidden="true"></div>
       <header class="hud top">
         <div class="title">
@@ -18,10 +18,11 @@
           <h1 id="title" lang="ja">ザムザ</h1>
         </div>
         <div class="session-actions">
+          <button id="credits" type="button">署名</button>
           <button id="fullscreen" type="button" aria-label="切换全屏" title="全屏">⛶</button>
+          <button id="toggle-hud" type="button" aria-label="隐藏控制" aria-pressed="false">隐藏</button>
         </div>
       </header>
-      <button id="toggle-hud" type="button" aria-label="隐藏控制" aria-pressed="false" title="隐藏控制">隐藏</button>
       <section id="notice" class="notice" aria-live="polite">
         <h2 id="notice-title">正在加载演出</h2>
         <p id="notice-info">舞台、五人动画与人声音轨</p>
@@ -31,16 +32,15 @@
       </section>
       <p id="tracking" class="hint" role="status" hidden></p>
       <div id="scan-frame" aria-hidden="true" hidden></div>
-      <div id="joystick" class="hud joystick" aria-label="虚拟摇杆" hidden><span></span></div>
+      <div id="joystick" aria-hidden="true" hidden><span></span></div>
+      <span class="move-guide" aria-hidden="true">移动</span>
       <footer class="hud bottom">
         <div class="view-actions">
-          <div id="free-tools" class="free-tools">
-            <label class="visually-hidden" for="cast">角色机位</label>
-            <select id="cast" disabled><option value="-1">角色机位</option></select>
-            <button id="stick" type="button" aria-pressed="false" disabled>摇杆</button>
-            <button id="gyro" type="button" aria-pressed="false" disabled>陀螺仪</button>
-          </div>
-          <button id="reset" type="button" disabled>复位</button>
+          <label class="visually-hidden" for="cast">角色机位</label>
+          <select id="cast" disabled><option value="-1">角色机位</option></select>
+          <button id="exit-focus" type="button" hidden>退出聚焦</button>
+          <button id="gyro" type="button" aria-pressed="false" disabled>随手机</button>
+          <button id="reset" type="button" disabled>全员</button>
         </div>
         <div class="transport" aria-label="播放控制">
           <button id="play" class="play" type="button" disabled>播放</button>
@@ -49,7 +49,6 @@
           <input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled />
           <output id="time" for="seek">0:00 / —:—</output>
         </div>
-        <button id="credits" type="button" class="credits">署名</button>
         <div id="status" class="visually-hidden" role="status" data-state="loading">正在加载演出</div>
       </footer>
       <dialog id="credits-sheet" aria-labelledby="credits-title">

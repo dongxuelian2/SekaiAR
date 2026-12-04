@@ -4,9 +4,10 @@
 
 ## 观演
 
-- **入场**。微信扫入口码打开 HTTPS 网页，点击「进入演出」，允许后置摄像头并对准 A4 中央方图。首次稳定识别后，镜头从舞台俯视位沿约 3 秒的连续轨迹接近至全员正面，随后开始音乐和五人动画。如果浏览器需要再授权声音，页面显示「开启声音」。
-- **AR 机位**。单指水平、垂直环绕，双指缩放和平移，摇杆或 WASD 控制前后左右。双击角色或从「角色机位」选择角色后，镜头平滑居中并随角色的位置和朝向移动。聚焦时可继续环绕、缩放。双击空白解除聚焦，点「复位」回全员正面。陀螺仪可用于丢图时控制观察方向。
-- 移开识别图时保留最后稳定舞台姿态，仍可操作虚拟机位。再次识别平滑接回定位，播放进度保持连续。横竖屏自适应，点击「隐藏」进入纯净画面，点原按钮所在的右上区域或按 Escape 恢复控件。
+1. 微信扫原入口二维码。点「进入演出」，允许相机，对准 A4 中央方图。首次识别后约 2.6 秒从俯视到全员正面，随后开始播放。浏览器如提示「开启声音」，再点一次即可。
+2. 左下区域起拖，浮动摇杆控制站位。右侧起拖，原地调整视线。两手可同时操作。双指开合以画面中央连续缩放。桌面可用 WASD、鼠标拖动和滚轮。
+3. 双击角色，或用「角色机位」选人。镜头向角色正面的观众席平移。捏合可保留聚焦，拖动视线可保持手动构图。点「退出聚焦」保留当前位置，点「全员」平滑回到全员正面。双击空白也能退出聚焦。
+4. 默认使用稳定构图。想用手机转向时，点「随手机」并授权方向传感器。丢图时演出继续。横竖屏均可观演，点「隐藏」收起控件，点右上「显示」恢复。
 
 ## 运行和构建
 
@@ -18,7 +19,7 @@ npm run prepare:concert
 npm run dev
 ```
 
-正式演出使用本机目录 `assets/local/nightcord/samsa/finishing-secondary/`。保留其 `upload/` 和 `evidence/` 结构。准备脚本校验八个原始文件的 SHA-256，从 `placement.json` 取五人布局与动画名称，并在本地 Chromium 中把原始 JPG 编译成 `.mind`。编译结果以内容和 MindAR 版本为键缓存。识别图按 180 × 180 mm 布置，舞台朝向印刷图下方的箭头。
+正式演出使用本机目录 `assets/local/nightcord/samsa/finishing-secondary/`。保留其 `upload/` 和 `evidence/` 结构。准备脚本校验八个原始文件的 SHA-256，从 `placement.json` 取五人布局与动画名称，从本地便携版 tevy 舞台提取底部台面，并在本地 Chromium 中把原始 JPG 编译成 `.mind`。编译结果以内容和 MindAR 版本为键缓存。识别图按 180 × 180 mm 布置，舞台朝向印刷图下方的箭头。
 
 ```sh
 npm test
@@ -33,11 +34,9 @@ npm run serve:concert
 
 ## 部署和 A4 打印
 
-### 免费 HTTPS
+### 现有阿里云 HTTPS
 
-使用 `dist/` 或以 `index.html` 为根的压缩包直接上传。[Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/direct-upload/) 支持 `pages.dev`， [Netlify Drop](https://docs.netlify.com/start/quickstarts/netlify-drop-quickstart/) 支持 `netlify.app`。发布包含两者使用的 `_headers`。账号持有的生产部署可获得长期默认域名，Netlify 未认领的匿名项目有时限。文件各自小于 25 MB，素材通过站点部署，公开 GitHub 仓库保存源码、构建脚本和配置。
-
-EdgeOne 通过 [Direct Upload](https://pages.edgeone.ai/document/direct-upload) 使用包中的 `edgeone.json`。项目默认域名在大陆需要限时预览。全球可用区（不含中国大陆）可接入无需 ICP 备案的自定义域名，需现有域名的 DNS 控制权，访问走境外节点。长期入口以目标手机在大陆、关闭 VPN 的微信验收为准，需确认完整资源加载、相机权限、识别和音频，随后再生成二维码。 [EdgeOne 域名规则](https://pages.edgeone.ai/zh/document/domain-overview)
+课堂继续使用已有 HTTPS 入口、二维码和 180 mm 识别图。更新时使用现有 ECS 上的 Nginx，候选包通过资源校验后切换站点目录。镜头版本使用新的 Service Worker 缓存命名空间，已打开的旧页面可重新进入以加载新版。发布、验证和回滚步骤见 [阿里云更新说明](docs/aliyun-release.md)。
 
 ### 课堂局域网 HTTPS
 
@@ -57,8 +56,8 @@ python tools/make-classroom-a4.py https://YOUR-VERIFIED-HOST/ artifacts/Samsa-We
 
 ## 同步、性能和验收
 
-浏览器只加载一套舞台和角色，共用 Three.js 渲染器。MindAR 提供物理投影和标记姿态。触屏和摇杆只变换锚点下的虚拟机位层，模型间距与原始骨骼动画保持一致。在每帧以 `audio.currentTime` 采样五条动画，音轨结束后延续约 0.39 秒的静音收尾。压低移动端像素比，检测持续高帧耗时后降低绘制分辨率。MindAR 在入场时加载。重复打开使用同源 HTTP 缓存，支持 Service Worker 的浏览器还缓存 GLB 和追踪资源。浏览器以范围请求播放 MP3。
+单一 AR 场景使用一套舞台、角色和渲染器。MindAR 提供识别姿态，虚拟镜头单独控制观演构图。全场由 `audio.currentTime` 驱动五条动画，音轨结束后续播约 0.39 秒的静音收尾。渲染器在入场前预热，播放时按帧耗时调整绘制分辨率。浏览器以范围请求读取 MP3。
 
-真实素材测试覆盖六个 GLB、音频范围请求、首次识别开场、横竖屏手势、角色聚焦、丢图后播放连续性和静音收尾。浏览器自动化将真实识别图送入生产 MindAR 追踪逻辑。可设置 `SEKAI_TEST_ORIGIN` 对一个实际部署地址运行同样的无代理 Chromium 检查。物理设备验收在微信内完成摄像头权限、触屏机位、全曲同步、短暂离图及再识别检查。
+真实素材回归涵盖五人全程跟拍、复合手势、横竖屏、首次识别和重新识别。测量方法、帧率误差和曲线见 [镜头与交互设计](docs/camera-direction.md)。物理设备验收在微信内完成摄像头权限、触屏机位、全曲同步、短暂离图及再识别检查。
 
 早期 Kivicube 交付和模型烘焙记录见 [第二阶段制作记录](docs/phase-2-finishing.md)。

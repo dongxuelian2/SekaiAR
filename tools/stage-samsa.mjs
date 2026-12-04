@@ -2,6 +2,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { launchBrowser } from './browser.mjs';
+import { stageDeck } from './stage-deck.mjs';
 
 const output = process.argv[2];
 if (output !== 'dist' && output !== 'public') throw new Error('Usage: node tools/stage-samsa.mjs dist|public');
@@ -61,15 +62,16 @@ async function compileTarget() {
   }
 }
 
-const names = [...placement.models.map(model => model.file), placement.audio, placement.marker];
+const names = [...cast.map(model => model.file), placement.audio, placement.marker];
 const hashes = new Map((await evidence('upload-sha256.txt')).trim().split(/\r?\n/).map(line => line.trim().split(/\s+/).reverse()));
-for (const name of names) {
+for (const name of [...names, 'stage.glb']) {
   const actual = createHash('sha256').update(await readFile(source(name))).digest('hex');
   if (actual.toLowerCase() !== hashes.get(name)?.toLowerCase()) throw new Error(`Final resource hash mismatch: ${name}`);
 }
-const target = await compileTarget();
+const [target, deck] = await Promise.all([compileTarget(), stageDeck()]);
 await mkdir(destination, { recursive: true });
 await Promise.all(names.map(name => copyFile(source(name), resolve(destination, name))));
+await writeFile(resolve(destination, 'stage-deck.glb'), deck);
 await writeFile(resolve(destination, 'nightcord.mind'), target);
 await writeFile(resolve(destination, 'manifest.json'), JSON.stringify({
   version: 1,
@@ -80,7 +82,7 @@ await writeFile(resolve(destination, 'manifest.json'), JSON.stringify({
   duration: recording.source_audio_stream_seconds,
   motionEnd: recording.duration_seconds,
   audio: placement.audio,
-  stage: { file: 'stage.glb' },
+  stage: { file: 'stage-deck.glb' },
   cast,
   view: { target: [0, 1.95, -0.4], distance: 11.5, eyeHeight: 1.65 },
   ambient: 0.92,
@@ -92,4 +94,4 @@ if (output === 'dist') {
   await copyFile('deploy/edgeone.json', resolve('dist/edgeone.json'));
   await copyFile('deploy/_headers', resolve('dist/_headers'));
 }
-console.log(`Prepared ${names.length} unchanged performance files and a ${target.length.toLocaleString()}-byte image target in ${destination}.`);
+console.log(`Prepared ${names.length} unchanged performance files, the stage deck and a ${target.length.toLocaleString()}-byte image target in ${destination}.`);
