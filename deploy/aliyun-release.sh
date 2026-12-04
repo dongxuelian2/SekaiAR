@@ -54,8 +54,17 @@ smoke() {
     [[ "$status" == '206 1024' ]]
 }
 
+wait_for_release() {
+    local attempt
+    for ((attempt = 1; attempt <= 20; attempt++)); do
+        if smoke; then return 0; fi
+        if ((attempt < 20)); then sleep 0.25; fi
+    done
+    return 1
+}
+
 mv -f -- "$candidate" "$site"
-if ! nginx -t || ! systemctl reload nginx || ! smoke; then
+if ! nginx -t || ! systemctl reload nginx || ! wait_for_release; then
     install -m 0644 "$backup" "$candidate"
     mv -f -- "$candidate" "$site"
     nginx -t

@@ -12,7 +12,7 @@ node --experimental-strip-types tools/check-camera.mjs
 node tools/package-camera-release.mjs
 ```
 
-将生成的 `artifacts/camera-direction/aliyun-patch/` 传到现有 ECS 的私有目录，在服务器用 `sudo bash /path/to/aliyun-patch/aliyun-release.sh /path/to/aliyun-patch` 发布。脚本确认线上演出资源与候选包逐文件一致，复制已有发布目录并安装新版入口、哈希资源和 Service Worker。脚本备份上一份 Nginx 配置，原子替换站点配置并重新加载服务。若配置测试、HTTPS 响应匹配或 MP3 范围请求失败，自动恢复上一版本。
+将生成的 `artifacts/camera-direction/aliyun-patch/` 传到现有 ECS 的私有目录，在服务器用 `sudo bash /path/to/aliyun-patch/aliyun-release.sh /path/to/aliyun-patch` 发布。脚本确认线上演出资源与候选包逐文件一致，复制已有发布目录并安装新版入口、哈希资源和 Service Worker。脚本备份上一份 Nginx 配置，原子替换站点配置并重新加载服务。重载后短暂重试 HTTPS 探针，等待新工作进程接管。若配置测试失败，或探针重试后仍无法校对新版响应及 MP3 范围请求，自动恢复上一版本。
 
 保留发布输出中的 `Rollback configuration` 路径。需要手动回滚时，将该文件复制到 `/etc/nginx/sites-available/sekaiar.rollback`，在同一目录用 `mv -Tf` 原子恢复为 `sekaiar`，再执行 `nginx -t && systemctl reload nginx`。
 
