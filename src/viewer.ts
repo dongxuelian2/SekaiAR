@@ -1,223 +1,223 @@
-import { Euler, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3, type Object3D } from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Euler, MathUtils, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3, type Object3D } from 'three';
+import { CameraDirector } from './camera-director.ts';
+import type { FocusTrajectory } from './focus-trajectory.ts';
 import type { Manifest } from './manifest.ts';
 
-export interface Actor { group: Object3D; facing: Object3D; isBone: boolean }
+export interface Actor { group: Object3D; trajectory: FocusTrajectory }
+
+interface Contact {
+  id: number;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  stick: boolean;
+  moved: boolean;
+}
+
+const radians = Math.PI / 180;
+const stickRadius = 42;
+const stickDeadZone = 7;
+const dragSlop = 5;
+const movementKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
+const xAxis = new Vector3(1, 0, 0);
+const zAxis = new Vector3(0, 0, 1);
+const deadband = (difference: number, threshold: number) => Math.sign(difference) * Math.max(0, Math.abs(difference) - threshold);
 
 export class Viewer {
-  readonly camera = new PerspectiveCamera(48, 1, 0.045, 120);
-  private readonly orbit: OrbitControls;
+  readonly director: CameraDirector;
+  private readonly groups: Object3D[];
   private readonly ray = new Raycaster();
   private readonly cursor = new Vector2();
-  private readonly relative = new Vector3();
-  private readonly point = new Vector3();
-  private readonly forward = new Vector3();
-  private readonly right = new Vector3();
-  private readonly shift = new Vector3();
-  private readonly vertical = new Vector3(0, 1, 0);
-  private readonly rotation = new Quaternion();
-  private readonly inverseSpaceRotation = new Quaternion();
-  private readonly contacts = new Set<number>();
-  private readonly front: Vector3[];
+  private readonly contacts = new Map<number, Contact>();
   private readonly keys = new Set<string>();
-  private tapStart?: { pointer: number; x: number; y: number };
+  private readonly direction = new Vector3();
+  private readonly rotation = new Quaternion();
+  private readonly previousRotation = new Quaternion();
+  private readonly correction = new Quaternion();
+  private readonly angles = new Euler(0, 0, 0, 'YXZ');
+  private readonly stick = new Vector2();
   private tap?: { time: number; x: number; y: number; actor: number };
-  private focus = -1;
-  private heading = 0;
-  private approaching = false;
-  private enabled = true;
-  private physicalTracking = false;
-  private gyro = false;
-  private gyroPose?: Quaternion;
-  private sensor?: Quaternion;
-  private stick = new Vector2();
+  private orientationSample?: { time: number; screen: number; rawYaw: number; yaw: number; pitch: number; sentYaw: number; sentPitch: number };
+  private pendingFocus?: number;
+  private pinchDistance = 0;
+  private enabled = false;
+  private motionRequested = false;
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly view: Manifest['view'],
-    private readonly actors: Actor[], private readonly space: Object3D, private readonly pickingCamera: PerspectiveCamera,
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly joystick: HTMLElement,
+    view: Manifest['view'], actors: Actor[], private readonly pickingCamera: PerspectiveCamera,
     private readonly onFocus: (index: number) => void) {
-    this.orbit = new OrbitControls(this.camera, canvas);
-    this.orbit.minDistance = 0.42;
-    this.orbit.maxDistance = 42;
-    this.orbit.maxPolarAngle = Math.PI * 0.53;
-    this.orbit.enableDamping = true;
-    this.orbit.dampingFactor = 0.18;
-    this.front = actors.map(actor => new Vector3(0, 0, 1).applyQuaternion(this.actorRotation(actor).clone().invert()));
-    this.reset();
-    this.orbit.addEventListener('start', () => { this.approaching = false; });
+    this.director = new CameraDirector(view, actors.map(actor => actor.trajectory));
+    this.groups = actors.map(actor => actor.group);
     canvas.addEventListener('pointerdown', this.down);
+    canvas.addEventListener('pointermove', this.move);
     canvas.addEventListener('pointerup', this.up);
     canvas.addEventListener('pointercancel', this.cancel);
+    canvas.addEventListener('lostpointercapture', this.cancel);
+    canvas.addEventListener('wheel', this.wheel, { passive: false });
     window.addEventListener('keydown', event => {
-      if (!this.enabled || !['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(event.code) ||
-          (event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|BUTTON)$/.test(event.target.tagName))) return;
+      if (!this.enabled || !movementKeys.includes(event.code) ||
+          (event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(event.target.tagName))) return;
       this.keys.add(event.code);
+      this.orientationSample = undefined;
       event.preventDefault();
     });
     window.addEventListener('keyup', event => { this.keys.delete(event.code); });
-    window.addEventListener('blur', () => { this.keys.clear(); this.stick.set(0, 0); });
+    window.addEventListener('blur', this.clearInput);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.clearInput(); });
   }
 
+  get camera() { return this.director.camera; }
+
   setEnabled(enabled: boolean) {
-    this.enabled = this.orbit.enabled = enabled;
-    this.contacts.clear();
-    this.tapStart = this.tap = undefined;
-    this.stick.set(0, 0);
-    this.keys.clear();
-    this.gyroPose = undefined;
+    this.enabled = enabled;
+    this.clearInput();
   }
 
   reset() {
-    this.focusActor(-1);
-    this.gyroPose = undefined;
-    this.opening(1);
-  }
-
-  applyProjection() {
-    const projection = this.pickingCamera.projectionMatrix.elements;
-    this.camera.fov = 2 * Math.atan(1 / projection[5]) * 180 / Math.PI;
-    this.camera.aspect = projection[5] / projection[0];
-  }
-
-  opening(progress: number) {
-    const eased = (1 - Math.cos(Math.PI * progress)) / 2;
-    const angle = (80 - 66.5 * eased) * Math.PI / 180;
-    const distance = this.framingDistance * (1.23 - 0.23 * eased);
-    this.orbit.target.fromArray(this.view.target);
-    this.orbit.target.y -= 0.55 * (1 - eased);
-    this.relative.set(0, Math.sin(angle) * distance, Math.cos(angle) * distance);
-    this.relative.applyAxisAngle(this.vertical, 0.16 * (1 - eased));
-    this.camera.position.copy(this.orbit.target).add(this.relative);
-    this.orbit.update();
-  }
-
-  setPhysicalTracking(active: boolean) {
-    this.physicalTracking = active;
-    this.gyroPose = undefined;
+    this.pendingFocus = undefined;
+    this.clearInput();
+    this.director.reset();
+    this.onFocus(-1);
   }
 
   focusActor(index: number) {
-    this.focus = index;
-    this.approaching = index >= 0;
-    this.orbit.enablePan = index < 0;
-    if (index >= 0) this.heading = this.actorHeading(index);
+    if (index < -1 || index >= this.groups.length) return;
+    if (this.pinchDistance > 0 && index >= 0) this.pendingFocus = index;
+    else {
+      this.pendingFocus = undefined;
+      this.director.focus(index);
+    }
+    this.orientationSample = undefined;
     this.onFocus(index);
   }
 
-  move(x: number, y: number) {
-    this.stick.set(x, y);
+  async requestMotionControls() {
+    if (this.motionRequested) return;
+    this.motionRequested = true;
+    const orientation = window.DeviceOrientationEvent as (typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> }) | undefined;
+    if (!orientation) return;
+    try {
+      if (orientation.requestPermission && await orientation.requestPermission() !== 'granted') return;
+      window.addEventListener('deviceorientation', this.orientation);
+    } catch {
+      // Touch remains available when the browser blocks sensors.
+    }
   }
 
-  async setGyro(enabled: boolean) {
-    if (!enabled) {
-      this.gyro = false;
-      this.gyroPose = this.sensor = undefined;
-      window.removeEventListener('deviceorientation', this.orientation);
-      return false;
-    }
-    if (!window.DeviceOrientationEvent) throw new Error('此浏览器未提供方向传感器。');
-    const permission = DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> };
-    if (permission.requestPermission && await permission.requestPermission() !== 'granted') {
-      throw new Error('方向传感器权限未获准。');
-    }
-    this.gyro = true;
-    window.addEventListener('deviceorientation', this.orientation);
-    return true;
-  }
-
-  update(delta: number) {
+  update(delta: number, seconds: number) {
     if (!this.enabled) return;
-    const ease = 1 - Math.exp(-8 * delta);
-    if (this.focus >= 0) {
-      const actor = this.actors[this.focus];
-      actor.facing.getWorldPosition(this.point);
-      this.space.worldToLocal(this.point);
-      this.point.y += actor.isBone ? 0.27 : 1.15;
-      const desiredHeading = this.actorHeading(this.focus);
-      const yaw = Math.atan2(Math.sin(desiredHeading - this.heading), Math.cos(desiredHeading - this.heading)) * ease;
-      this.heading += yaw;
-      this.relative.copy(this.camera.position).sub(this.orbit.target).applyAxisAngle(this.vertical, yaw);
-      if (this.approaching) {
-        const distance = 2.35 * Math.max(1, this.pickingCamera.projectionMatrix.elements[5] / 2.5);
-        this.shift.set(Math.sin(this.heading) * distance, 0.36, Math.cos(this.heading) * distance);
-        this.relative.lerp(this.shift, ease);
-        if (this.relative.distanceToSquared(this.shift) < 0.015) this.approaching = false;
-      }
-      this.orbit.target.lerp(this.point, ease);
-      this.camera.position.copy(this.orbit.target).add(this.relative);
-    }
-
     const x = this.stick.x + Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA'));
     const y = this.stick.y + Number(this.keys.has('KeyS')) - Number(this.keys.has('KeyW'));
-    if (x || y) {
-      if (this.focus >= 0) this.focusActor(-1);
-      this.camera.getWorldDirection(this.forward);
-      this.forward.y = 0;
-      this.forward.normalize();
-      this.right.crossVectors(this.forward, this.vertical);
-      this.shift.copy(this.right).multiplyScalar(x).addScaledVector(this.forward, -y).clampLength(0, 1).multiplyScalar(delta * 3.3);
-      this.orbit.target.add(this.shift);
-      this.camera.position.add(this.shift);
-    }
-
-    if (this.gyro && !this.physicalTracking && this.sensor) {
-      if (this.gyroPose) {
-        this.rotation.copy(this.sensor).multiply(this.gyroPose.invert());
-        this.relative.copy(this.camera.position).sub(this.orbit.target).applyQuaternion(this.rotation);
-        this.camera.position.copy(this.orbit.target).add(this.relative);
-      }
-      this.gyroPose = this.sensor.clone();
-    }
-    this.orbit.update(delta);
+    const magnitude = Math.max(1, Math.hypot(x, y));
+    if ((x || y) && this.director.focusIndex >= 0 && this.pendingFocus === undefined) this.focusActor(-1);
+    this.director.update(delta, seconds, x / magnitude, y / magnitude, this.pinchDistance > 0);
   }
 
-  private actorHeading(index: number) {
-    const actor = this.actors[index];
-    this.forward.copy(this.front[index]).applyQuaternion(this.actorRotation(actor));
-    return this.forward.x ** 2 + this.forward.z ** 2 > 0.04 ? Math.atan2(this.forward.x, this.forward.z) : this.heading;
-  }
-
-  private actorRotation(actor: Actor) {
-    actor.facing.getWorldQuaternion(this.rotation);
-    return this.rotation.premultiply(this.space.getWorldQuaternion(this.inverseSpaceRotation).invert());
-  }
-
-  private get framingDistance() {
-    const projection = this.pickingCamera.projectionMatrix.elements;
-    return this.view.distance * Math.max(1, 0.58 * projection[0], 0.39 * projection[5]);
-  }
+  private clearInput = () => {
+    this.keys.clear();
+    this.contacts.clear();
+    this.pinchDistance = 0;
+    this.tap = this.orientationSample = undefined;
+    this.stick.set(0, 0);
+    this.joystick.hidden = true;
+    this.applyPendingFocus();
+  };
 
   private orientation = (event: DeviceOrientationEvent) => {
-    if (event.alpha === null || event.beta === null || event.gamma === null) return;
-    const rad = Math.PI / 180;
+    if (!this.enabled || document.hidden || this.contacts.size || this.keys.size ||
+        event.alpha === null || event.beta === null || event.gamma === null ||
+        ![event.alpha, event.beta, event.gamma].every(Number.isFinite)) return;
     const screenAngle = screen.orientation?.angle ?? (window as Window & { orientation?: number }).orientation ?? 0;
-    this.sensor = new Quaternion().setFromEuler(new Euler(event.beta * rad, event.alpha * rad, -event.gamma * rad, 'YXZ'))
-      .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2))
-      .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -screenAngle * rad));
+    this.angles.set(event.beta * radians, event.alpha * radians, -event.gamma * radians);
+    this.rotation.setFromEuler(this.angles).multiply(this.correction.setFromAxisAngle(xAxis, -Math.PI / 2))
+      .multiply(this.correction.setFromAxisAngle(zAxis, -screenAngle * radians));
+    this.direction.set(0, 0, -1).applyQuaternion(this.rotation);
+    const pitch = Math.asin(MathUtils.clamp(this.direction.y, -1, 1));
+    const sample = this.orientationSample;
+    const seconds = (event.timeStamp - (sample?.time ?? 0)) / 1000;
+    if (!sample || sample.screen !== screenAngle || seconds > 0.35 || this.rotation.angleTo(this.previousRotation) > 0.65) {
+      this.orientationSample = { time: event.timeStamp, screen: screenAngle, rawYaw: 0, yaw: 0, pitch, sentYaw: 0, sentPitch: pitch };
+    } else {
+      // Use incremental rotation around world up to avoid a heading jump at the vertical pole.
+      this.correction.copy(this.previousRotation).invert().premultiply(this.rotation);
+      const sign = Math.sign(this.correction.w) || 1;
+      sample.rawYaw -= 2 * Math.atan2(this.correction.y * sign, this.correction.w * sign);
+      const mix = 1 - Math.exp(-Math.max(0, seconds) / 0.095);
+      sample.yaw = MathUtils.lerp(sample.yaw, sample.rawYaw, mix);
+      sample.pitch = MathUtils.lerp(sample.pitch, pitch, mix);
+      const yaw = deadband(sample.yaw - sample.sentYaw, 0.020);
+      const tilt = deadband(sample.pitch - sample.sentPitch, 0.018);
+      if (yaw || tilt) this.director.motionLook(yaw * 0.92, tilt * 1.72);
+      sample.sentYaw += yaw;
+      sample.sentPitch += tilt;
+      sample.time = event.timeStamp;
+    }
+    this.previousRotation.copy(this.rotation);
   };
 
   private down = (event: PointerEvent) => {
     if (!this.enabled || event.button !== 0) return;
-    this.contacts.add(event.pointerId);
-    this.tapStart = this.contacts.size === 1 ? { pointer: event.pointerId, x: event.clientX, y: event.clientY } : undefined;
+    this.orientationSample = undefined;
+    const bounds = this.canvas.getBoundingClientRect();
+    const stick = event.pointerType === 'touch' && !this.contacts.size &&
+      event.clientX < bounds.left + bounds.width * (bounds.width > bounds.height ? 0.33 : 0.42) &&
+      event.clientY > bounds.top + bounds.height * 0.52;
+    this.contacts.set(event.pointerId, { id: event.pointerId, startX: event.clientX, startY: event.clientY,
+      x: event.clientX, y: event.clientY, stick, moved: false });
+    this.canvas.setPointerCapture(event.pointerId);
+    if (this.contacts.size > 1) {
+      this.tap = undefined;
+      for (const contact of this.contacts.values()) {
+        if (contact.stick && !contact.moved) contact.stick = false;
+        contact.moved = true;
+      }
+    }
+    this.pinchDistance = this.distance();
+  };
+
+  private move = (event: PointerEvent) => {
+    const contact = this.contacts.get(event.pointerId);
+    if (!contact) return;
+    const x = event.clientX;
+    const y = event.clientY;
+    const displacement = Math.hypot(x - contact.startX, y - contact.startY);
+    const dx = x - contact.x;
+    const dy = y - contact.y;
+    contact.x = x;
+    contact.y = y;
+    if (!contact.moved && displacement < (contact.stick ? stickDeadZone : dragSlop)) return;
+    contact.moved = true;
+    this.tap = undefined;
+    if (contact.stick) {
+      const strength = Math.min(1, Math.max(0, (displacement - stickDeadZone) / (stickRadius - stickDeadZone))) ** 1.45;
+      this.stick.set(x - contact.startX, y - contact.startY).normalize().multiplyScalar(strength);
+      this.joystick.style.setProperty('--stick-x', `${contact.startX}px`);
+      this.joystick.style.setProperty('--stick-y', `${contact.startY}px`);
+      this.joystick.style.setProperty('--thumb-x', `${this.stick.x * stickRadius}px`);
+      this.joystick.style.setProperty('--thumb-y', `${this.stick.y * stickRadius}px`);
+      this.joystick.hidden = false;
+      return;
+    }
+    const distance = this.distance();
+    if (distance && this.pinchDistance) {
+      this.director.enlarge(Math.log(distance / this.pinchDistance) * 0.82);
+      this.pinchDistance = distance;
+    } else if (!distance) {
+      const scale = Math.max(0.7, Math.min(1.2, 420 / Math.min(this.canvas.clientWidth, this.canvas.clientHeight)));
+      this.director.look(-dx * 0.00335 * scale, dy * 2.35 / this.canvas.clientHeight);
+    }
   };
 
   private up = (event: PointerEvent) => {
-    const start = this.tapStart;
+    const contact = this.contacts.get(event.pointerId);
     this.cancel(event);
-    if (!this.enabled || !start || start.pointer !== event.pointerId ||
-        Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) return;
-    const bounds = this.canvas.getBoundingClientRect();
-    this.cursor.set((event.clientX - bounds.left) / bounds.width * 2 - 1, 1 - (event.clientY - bounds.top) / bounds.height * 2);
-    this.pickingCamera.updateMatrixWorld();
-    this.ray.setFromCamera(this.cursor, this.pickingCamera);
-    const groups = this.actors.map(actor => actor.group);
-    let hit: Object3D | null = this.ray.intersectObjects(groups, true)[0]?.object ?? null;
-    while (hit && !groups.includes(hit)) hit = hit.parent;
-    const actor = hit ? groups.indexOf(hit) : -1;
+    if (!contact || contact.moved || Math.hypot(event.clientX - contact.startX, event.clientY - contact.startY) > dragSlop) return;
     const now = performance.now();
-    if (this.tap && now - this.tap.time < 340 && actor === this.tap.actor &&
-        Math.hypot(event.clientX - this.tap.x, event.clientY - this.tap.y) < 42) {
-      this.focusActor(actor === this.focus ? -1 : actor);
+    const actor = this.pick(event.clientX, event.clientY);
+    if (this.tap && now - this.tap.time <= 320 && actor === this.tap.actor &&
+        Math.hypot(event.clientX - this.tap.x, event.clientY - this.tap.y) <= 30) {
+      this.focusActor(actor === this.director.focusIndex ? -1 : actor);
       this.tap = undefined;
     } else {
       this.tap = { time: now, x: event.clientX, y: event.clientY, actor };
@@ -225,7 +225,42 @@ export class Viewer {
   };
 
   private cancel = (event: PointerEvent) => {
-    this.contacts.delete(event.pointerId);
-    if (this.tapStart?.pointer === event.pointerId) this.tapStart = undefined;
+    const contact = this.contacts.get(event.pointerId);
+    if (!contact) return;
+    this.contacts.delete(contact.id);
+    if (contact.stick) {
+      this.stick.set(0, 0);
+      this.joystick.hidden = true;
+    }
+    this.pinchDistance = this.distance();
+    if (!this.pinchDistance) this.applyPendingFocus();
   };
+
+  private applyPendingFocus() {
+    if (this.pendingFocus === undefined) return;
+    this.director.focus(this.pendingFocus, true);
+    this.pendingFocus = undefined;
+  }
+
+  private distance() {
+    const points = [...this.contacts.values()].filter(contact => !contact.stick);
+    return points.length >= 2 ? Math.max(10, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y)) : 0;
+  }
+
+  private wheel = (event: WheelEvent) => {
+    if (!this.enabled) return;
+    this.orientationSample = undefined;
+    event.preventDefault();
+    const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.canvas.clientHeight : 1);
+    this.director.enlarge(-Math.max(-0.33, Math.min(0.33, pixels * 0.0015)));
+  };
+
+  private pick(x: number, y: number) {
+    const bounds = this.canvas.getBoundingClientRect();
+    this.cursor.set((x - bounds.left) / bounds.width * 2 - 1, 1 - (y - bounds.top) / bounds.height * 2);
+    this.ray.setFromCamera(this.cursor, this.pickingCamera);
+    let hit: Object3D | null = this.ray.intersectObjects(this.groups, true)[0]?.object ?? null;
+    while (hit && !this.groups.includes(hit)) hit = hit.parent;
+    return hit ? this.groups.indexOf(hit) : -1;
+  }
 }

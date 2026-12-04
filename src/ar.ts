@@ -1,4 +1,4 @@
-import { Group, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { Group, MathUtils, Matrix4, PerspectiveCamera, Quaternion, Vector2, Vector3 } from 'three';
 import type { Controller } from 'mind-ar/dist/mindar-image.prod.js';
 
 export type TrackingState = 'starting' | 'scanning' | 'tracking' | 'lost';
@@ -10,7 +10,9 @@ export class ImageAR {
   private readonly surface = new Group();
   private readonly centering = new Matrix4();
   private readonly incoming = new Matrix4();
-  private readonly viewFromReference = new Matrix4();
+  private readonly trackingProjection = new Matrix4();
+  private readonly openingOffset = new Vector2();
+  private readonly projectedMarker = new Vector3();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
   private readonly scale = new Vector3();
@@ -18,6 +20,7 @@ export class ImageAR {
   private readonly desiredRotation = new Quaternion();
   private readonly desiredScale = new Vector3();
   private controller?: Controller;
+  private configureTracker?: (width: number, height: number) => void;
   private request?: AbortController;
   private data?: Promise<ArrayBuffer>;
   private inputWidth = 0;
@@ -25,7 +28,7 @@ export class ImageAR {
   private hasPose = false;
   private tracking = false;
   private blending = false;
-  private firstFrame = true;
+  private blendElapsed = 0;
 
   constructor(private readonly video: HTMLVideoElement, private readonly canvas: HTMLCanvasElement,
     private readonly target: URL, private readonly physicalWidth: number,
@@ -67,27 +70,32 @@ export class ImageAR {
       if (request.signal.aborted) return;
       await this.video.play();
       if (request.signal.aborted) return;
-      this.inputWidth = this.video.width = this.video.videoWidth;
-      this.inputHeight = this.video.height = this.video.videoHeight;
-      if (!this.inputWidth || !this.inputHeight) throw new Error('摄像头没有返回可用画面。');
-      const controller = new Controller({ inputWidth: this.inputWidth, inputHeight: this.inputHeight,
-        warmupTolerance: 3, missTolerance: 3, onUpdate: update => {
-          if (update.type !== 'updateMatrix' || update.targetIndex !== 0 || request.signal.aborted) return;
-          this.pose(update.worldMatrix);
-        },
-      });
-      this.controller = controller;
-      const { dimensions } = controller.addImageTargetsFromBuffer(buffer);
-      if (dimensions.length !== 1) throw new Error('识别数据应包含一张舞台图。');
-      const [width, height] = dimensions[0];
-      this.centering.makeTranslation(width / 2, height / 2, 0);
-      this.surface.scale.setScalar(width / this.physicalWidth * 0.018);
-      this.surface.updateMatrix();
+      if (!this.video.videoWidth || !this.video.videoHeight) throw new Error('摄像头没有返回可用画面。');
+      this.configureTracker = (width, height) => {
+        this.controller?.dispose();
+        this.inputWidth = this.video.width = width;
+        this.inputHeight = this.video.height = height;
+        const controller = new Controller({ inputWidth: width, inputHeight: height,
+          warmupTolerance: 3, missTolerance: 3, onUpdate: update => {
+            if (update.type !== 'updateMatrix' || update.targetIndex !== 0 || this.controller !== controller) return;
+            this.pose(update.worldMatrix);
+          },
+        });
+        this.controller = controller;
+        const { dimensions } = controller.addImageTargetsFromBuffer(buffer);
+        if (dimensions.length !== 1) throw new Error('识别数据应包含一张舞台图。');
+        const [targetWidth, targetHeight] = dimensions[0];
+        this.centering.makeTranslation(targetWidth / 2, targetHeight / 2, 0);
+        this.surface.scale.setScalar(targetWidth / this.physicalWidth * 0.018);
+        this.surface.updateMatrix();
+        this.resize(this.canvas.clientWidth, this.canvas.clientHeight);
+        controller.dummyRun(this.video);
+        this.tracking = false;
+        this.onState(this.hasPose ? 'lost' : 'scanning');
+        controller.processVideo(this.video);
+      };
       this.video.hidden = false;
       this.onResize();
-      controller.dummyRun(this.video);
-      this.onState('scanning');
-      controller.processVideo(this.video);
     } catch (error) {
       if (request.signal.aborted) return;
       this.stop();
@@ -100,12 +108,13 @@ export class ImageAR {
     this.request = undefined;
     this.controller?.dispose();
     this.controller = undefined;
+    this.configureTracker = undefined;
+    this.inputWidth = this.inputHeight = 0;
     const stream = this.video.srcObject as MediaStream | null;
     stream?.getTracks().forEach(track => track.stop());
     this.video.srcObject = null;
     this.video.hidden = true;
     this.tracking = false;
-    this.firstFrame = true;
   }
 
   private pose(world: number[] | null) {
@@ -116,45 +125,48 @@ export class ImageAR {
     }
     this.incoming.fromArray(world).multiply(this.centering);
     this.incoming.decompose(this.desiredPosition, this.desiredRotation, this.desiredScale);
-    if (this.firstFrame) {
-      this.firstFrame = false;
-      if (!this.hasPose) {
-        this.hasPose = true;
-        this.position.copy(this.desiredPosition);
-        this.rotation.copy(this.desiredRotation);
-        this.scale.copy(this.desiredScale);
-        this.anchor.matrix.copy(this.incoming);
-        this.anchor.matrixWorldNeedsUpdate = true;
-        // Camera-space scale converts the virtual view's metres into tracking units.
-        this.viewFromReference.copy(this.incoming).multiply(this.surface.matrix).invert().scale(this.surface.scale);
-        this.anchor.visible = true;
-      } else {
-        this.blending = true;
-      }
+    if (!this.hasPose) {
+      this.hasPose = true;
+      this.position.copy(this.desiredPosition);
+      this.rotation.copy(this.desiredRotation);
+      this.scale.copy(this.desiredScale);
+      this.anchor.matrix.copy(this.incoming);
+      this.anchor.matrixWorldNeedsUpdate = true;
+      this.projectedMarker.copy(this.position).applyMatrix4(this.trackingProjection);
+      this.openingOffset.set(MathUtils.clamp(this.projectedMarker.x, -0.45, 0.45),
+        MathUtils.clamp(this.projectedMarker.y, -0.3, 0.3));
+      this.anchor.visible = true;
     } else if (!this.tracking) {
       this.blending = true;
+      this.blendElapsed = 0;
     }
     if (!this.tracking) this.onState('tracking');
     this.tracking = true;
   }
 
-  update(delta: number, virtualCamera: PerspectiveCamera) {
+  update(delta: number, virtualCamera: PerspectiveCamera, openingProgress: number) {
     if (!this.hasPose) return;
     if (this.tracking) {
-      const weight = 1 - Math.exp(-(this.blending ? 5 : 20) * delta);
+      this.blendElapsed += delta;
+      const rate = this.blending ? MathUtils.lerp(0, 18, MathUtils.smoothstep(this.blendElapsed, 0, 0.85)) : 18;
+      const weight = 1 - Math.exp(-rate * delta);
       this.position.lerp(this.desiredPosition, weight);
       this.rotation.slerp(this.desiredRotation, weight);
       this.scale.lerp(this.desiredScale, weight);
-      if (this.position.distanceToSquared(this.desiredPosition) < 1 && this.rotation.angleTo(this.desiredRotation) < 0.015) {
-        this.blending = false;
-      }
+      if (this.blendElapsed >= 0.85) this.blending = false;
       this.anchor.matrix.compose(this.position, this.rotation, this.scale);
       this.anchor.matrixWorldNeedsUpdate = true;
     }
-    virtualCamera.updateMatrixWorld();
-    // Keep the tracking delta on the anchor and the virtual view on its child.
-    this.viewLayer.matrix.multiplyMatrices(this.viewFromReference, virtualCamera.matrixWorldInverse);
+    // The tracked anchor owns the stage coordinates. Its inverse compensates device motion
+    // in the audience view, including through tracker loss and reacquisition.
+    this.viewLayer.matrix.multiplyMatrices(this.anchor.matrix, this.surface.matrix).invert()
+      .multiply(virtualCamera.matrixWorldInverse);
     this.viewLayer.matrixWorldNeedsUpdate = true;
+    this.camera.projectionMatrix.copy(virtualCamera.projectionMatrix);
+    const offset = 1 - MathUtils.smootherstep(openingProgress, 0, 0.8);
+    this.camera.projectionMatrix.elements[8] -= this.openingOffset.x * offset;
+    this.camera.projectionMatrix.elements[9] -= this.openingOffset.y * offset;
+    this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
   }
 
   resize(width: number, height: number) {
@@ -163,17 +175,15 @@ export class ImageAR {
     const pixels = Math.max(width / this.video.width, height / this.video.height);
     const projection = this.controller.getProjectionMatrix();
     const focal = projection[5] * this.inputHeight / 2;
-    this.camera.projectionMatrix.fromArray(projection);
-    this.camera.projectionMatrix.elements[0] = 2 * focal * pixels / width;
-    this.camera.projectionMatrix.elements[5] = 2 * focal * pixels / height;
-    this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+    this.trackingProjection.fromArray(projection);
+    this.trackingProjection.elements[0] = 2 * focal * pixels / width;
+    this.trackingProjection.elements[5] = 2 * focal * pixels / height;
   }
 
   private onResize = () => {
-    if (!this.controller || !this.video.videoWidth) return;
-    this.video.width = this.video.videoWidth;
-    this.video.height = this.video.videoHeight;
-    this.resize(this.canvas.clientWidth, this.canvas.clientHeight);
+    const { videoWidth: width, videoHeight: height } = this.video;
+    if (!width || !height || (width === this.inputWidth && height === this.inputHeight)) return;
+    this.configureTracker?.(width, height);
   };
 
 }

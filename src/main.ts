@@ -1,7 +1,8 @@
-import { ACESFilmicToneMapping, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, Vector3, WebGLRenderer } from 'three';
 import { ImageAR, type TrackingState } from './ar.ts';
 import { loadShow } from './show.ts';
 import { Viewer } from './viewer.ts';
+import { readFocusPosition } from './focus-trajectory.ts';
 import './style.css';
 
 const select = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -18,12 +19,10 @@ const notice = select('notice');
 const loading = select<HTMLProgressElement>('loading');
 const enter = select<HTMLButtonElement>('enter');
 const cast = select<HTMLSelectElement>('cast');
-const stick = select<HTMLButtonElement>('stick');
-const gyro = select<HTMLButtonElement>('gyro');
-const reset = select<HTMLButtonElement>('reset');
-const joystick = select('joystick');
+const exitFocus = select<HTMLButtonElement>('exit-focus');
 const tracking = select('tracking');
 const scanFrame = select('scan-frame');
+const transport = select('seek').closest<HTMLElement>('.transport')!;
 const manifestURL = new URL('concert-assets/samsa-r1/manifest.json', document.baseURI);
 
 function setStatus(state: string, label: string) {
@@ -40,7 +39,7 @@ function showHint(message: string, state = '') {
   tracking.dataset.state = state;
   tracking.textContent = message;
   tracking.hidden = !message;
-  scanFrame.hidden = state !== 'scanning' && state !== 'lost';
+  scanFrame.hidden = state !== 'scanning';
 }
 
 function showError(error: unknown) {
@@ -80,27 +79,43 @@ async function start() {
   let openingAt: number | undefined;
   let introStarted = false;
   let opened = false;
+  let hintTimer: number | undefined;
+  let openingProgress = 0;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stateLabels: Record<TrackingState, string> = {
-    starting: '正在启动摄像头', scanning: '对准 A4 识别图的中央方图', tracking: '', lost: '识别图暂时离开画面，演出继续',
+    starting: '正在启动摄像头', scanning: '对准 A4 识别图的中央方图', tracking: '', lost: '暂未识别到舞台图 · 演出继续',
   };
   const imageAR = new ImageAR(video, canvas, new URL(track.target, manifestURL), track.width, state => {
-    showHint(stateLabels[state], state);
-    if (state === 'tracking' || state === 'lost') viewer.setPhysicalTracking(state === 'tracking');
+    clearTimeout(hintTimer);
+    if (state === 'lost') {
+      tracking.dataset.state = state;
+      hintTimer = window.setTimeout(() => {
+        showHint(stateLabels[state], state);
+        hintTimer = window.setTimeout(() => { tracking.hidden = true; }, 2000);
+      }, 650);
+    } else showHint(stateLabels[state], state);
     if (state === 'tracking' && !introStarted) {
       introStarted = true;
       openingAt = performance.now();
-      viewer.applyProjection();
-      viewer.opening(0);
+      viewer.director.opening(0);
       theater.dataset.admission = 'opening';
       setStatus('opening', '开场运镜');
     }
   });
-  const viewer = new Viewer(canvas, show.manifest.view, show.actors, show.performance, imageAR.camera, index => {
-    cast.value = String(index);
+  const viewer = new Viewer(canvas, select('joystick'), show.manifest.view, show.actors, imageAR.camera, index => {
+    cast.value = index < 0 ? '' : String(index);
     theater.dataset.focus = String(index);
+    exitFocus.hidden = index < 0;
   });
   for (const [index, actor] of show.actors.entries()) cast.add(new Option(actor.name, String(index)));
   viewer.setEnabled(false);
+  // Upload the first pose before admission so driver compilation cannot stall the opening shot.
+  show.sample(0);
+  viewer.director.resize(theater.clientWidth, theater.clientHeight);
+  renderer.setDrawingBufferSize(32, 32, 1);
+  await renderer.compileAsync(show.scene, viewer.camera);
+  renderer.render(show.scene, viewer.camera);
+  renderer.getContext().finish();
   show.scene.add(imageAR.anchor);
   imageAR.viewLayer.add(show.performance);
 
@@ -112,6 +127,7 @@ async function start() {
   let qualityAt = 0;
   let frameCost = 16.7;
   let bufferSizeDirty = true;
+  let cameraProjectionDirty = false;
   let tailStarted: number | undefined;
   let tailPosition = audio.duration;
   let renderLost = false;
@@ -159,11 +175,6 @@ async function start() {
       if (audio.currentTime > 0) audio.currentTime = 0;
       audio.muted = false;
     }
-  }
-
-  function displayJoystick() {
-    joystick.hidden = !opened || stick.getAttribute('aria-pressed') !== 'true';
-    if (joystick.hidden) resetJoystick();
   }
 
   function currentTime(now: number) {
@@ -216,6 +227,7 @@ async function start() {
     }
     notice.hidden = true;
     theater.dataset.admission = opened ? 'live' : 'scanning';
+    void viewer.requestMotionControls();
     if (!opened && !unlocking) unlocking = unlockAudio();
     try {
       await imageAR.start();
@@ -234,17 +246,18 @@ async function start() {
     opened = true;
     theater.dataset.admission = 'live';
     viewer.setEnabled(true);
-    play.disabled = restart.disabled = reset.disabled = seek.disabled = cast.disabled = stick.disabled = gyro.disabled = false;
+    play.disabled = restart.disabled = seek.disabled = cast.disabled = false;
     updateTransport();
     await resume(true, true);
   }
 
   function render(now: number) {
     requestAnimationFrame(render);
-    if (renderLost) return;
-    const elapsed = Math.min(95, now - (previousFrame || now));
+    const elapsed = now - (previousFrame || now);
     previousFrame = now;
-    frameCost += (elapsed - frameCost) * 0.045;
+    if (renderLost) return;
+    const renderAt = debugCamera ? performance.now() : 0;
+    frameCost += (Math.min(95, elapsed) - frameCost) * 0.045;
     if (now - qualityAt > 1800) {
       const next = frameCost > 37 ? Math.max(0.6, quality - 0.12) : frameCost < 22 ? Math.min(1, quality + 0.1) : quality;
       if (quality !== next) bufferSizeDirty = true;
@@ -253,19 +266,24 @@ async function start() {
     }
     const nextWidth = canvas.clientWidth;
     const nextHeight = canvas.clientHeight;
-    if (nextWidth && nextHeight && (bufferSizeDirty || width !== nextWidth || height !== nextHeight)) {
+    const viewportChanged = width !== nextWidth || height !== nextHeight;
+    if (nextWidth && nextHeight && (bufferSizeDirty || viewportChanged)) {
       width = nextWidth;
       height = nextHeight;
       const ratio = Math.min(devicePixelRatio, 1.15) * quality;
       renderer.setDrawingBufferSize(width, height, ratio);
-      imageAR.resize(width, height);
-      viewer.applyProjection();
+      viewer.director.resize(width, height, theater.hasAttribute('data-clean') ? 0 :
+        canvas.getBoundingClientRect().bottom - transport.getBoundingClientRect().top);
       bufferSizeDirty = false;
     }
+    if (width && height && (viewportChanged || cameraProjectionDirty)) {
+      imageAR.resize(width, height);
+      cameraProjectionDirty = false;
+    }
     if (openingAt !== undefined) {
-      const progress = Math.min(1, Math.max(0, (now - openingAt) / 3000));
-      viewer.opening(progress);
-      if (progress === 1) {
+      openingProgress = Math.min(1, Math.max(0, (now - openingAt) / (reducedMotion ? 850 : 2600)));
+      viewer.director.opening(openingProgress);
+      if (openingProgress === 1) {
         openingAt = undefined;
         theater.dataset.admission = 'starting-song';
         void startConcert();
@@ -284,10 +302,21 @@ async function start() {
       tailStarted = undefined;
       updateTransport();
     }
-    const delta = Math.min(0.05, elapsed / 1000);
-    viewer.update(delta);
-    imageAR.update(delta, viewer.camera);
+    const delta = elapsed / 1000;
+    viewer.update(delta, seconds);
+    imageAR.update(Math.min(delta, 0.12), viewer.camera, openingProgress);
     renderer.render(show.scene, imageAR.camera);
+    if (debugCamera && introStarted) {
+      const renderMs = performance.now() - renderAt;
+      const castScreen = show.actors.map(({ trajectory }) => {
+        readFocusPosition(trajectory, seconds, point, trajectory.raw).y = show.manifest.view.target[1] - 0.13;
+        return point.applyMatrix4(show.performance.matrixWorld).project(imageAR.camera).toArray().slice(0, 2);
+      });
+      window.dispatchEvent(new CustomEvent('sekai-camera-frame', { detail: {
+        ...viewer.director.snapshot(), now, seconds, elapsed, renderMs, castScreen, openingProgress, quality,
+        tracking: tracking.dataset.state,
+      } }));
+    }
   }
 
   play.addEventListener('click', () => {
@@ -319,73 +348,43 @@ async function start() {
     showHint('正在恢复三维画面。');
   });
   canvas.addEventListener('webglcontextrestored', () => { renderLost = false; bufferSizeDirty = true; showHint(''); });
+  video.addEventListener('resize', () => { cameraProjectionDirty = true; });
   window.addEventListener('pagehide', () => imageAR.stop());
   window.addEventListener('pageshow', event => {
     if (event.persisted) showEntry('继续观演', '重新开启摄像头，恢复舞台定位。', '继续观演');
   });
   enter.addEventListener('click', () => void admit());
-  cast.addEventListener('change', () => viewer.focusActor(Number(cast.value)));
-  reset.addEventListener('click', () => viewer.reset());
-  stick.addEventListener('click', () => {
-    stick.setAttribute('aria-pressed', String(stick.getAttribute('aria-pressed') !== 'true'));
-    displayJoystick();
+  cast.addEventListener('change', () => {
+    if (cast.value === '-1') viewer.reset();
+    else if (cast.value) viewer.focusActor(Number(cast.value));
   });
-  gyro.addEventListener('click', async () => {
-    gyro.disabled = true;
-    try { gyro.setAttribute('aria-pressed', String(await viewer.setGyro(gyro.getAttribute('aria-pressed') !== 'true'))); }
-    catch (error) { showHint(error instanceof Error ? error.message : '无法使用方向传感器。'); }
-    finally { gyro.disabled = false; }
-  });
+  exitFocus.addEventListener('click', () => viewer.focusActor(-1));
   const hide = select('toggle-hud');
   hide.addEventListener('click', () => {
     const hidden = theater.toggleAttribute('data-clean');
-    hide.textContent = hidden ? '显示控制' : '隐藏';
+    bufferSizeDirty = true;
+    hide.textContent = hidden ? '显示' : '隐藏';
     hide.setAttribute('aria-label', hidden ? '显示控制' : '隐藏控制');
     hide.setAttribute('aria-pressed', String(hidden));
-    if (hidden) { resetJoystick(); hide.blur(); }
+    if (hidden) hide.blur();
   });
   window.addEventListener('keydown', event => {
     if (event.key === 'Escape' && theater.hasAttribute('data-clean')) hide.click();
+    else if (event.key === 'Escape' && opened && cast.value) viewer.focusActor(-1);
   });
-
-  let joystickPointer: number | undefined;
-  const thumb = joystick.querySelector('span')!;
-  function moveJoystick(event: PointerEvent) {
-    if (event.pointerId !== joystickPointer) return;
-    const rect = joystick.getBoundingClientRect();
-    const range = rect.width * 0.34;
-    const x = (event.clientX - rect.left - rect.width / 2) / range;
-    const y = (event.clientY - rect.top - rect.height / 2) / range;
-    const magnitude = Math.max(1, Math.hypot(x, y));
-    viewer.move(x / magnitude, y / magnitude);
-    thumb.style.transform = `translate(-50%, -50%) translate(${x / magnitude * range}px, ${y / magnitude * range}px)`;
-  }
-  function resetJoystick() {
-    joystickPointer = undefined;
-    viewer.move(0, 0);
-    thumb.style.transform = '';
-  }
-  joystick.addEventListener('pointerdown', event => {
-    if (joystickPointer !== undefined || event.button !== 0) return;
-    joystickPointer = event.pointerId;
-    joystick.setPointerCapture(event.pointerId);
-    moveJoystick(event);
-  });
-  joystick.addEventListener('pointermove', moveJoystick);
-  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-    joystick.addEventListener(event, event => { if (event.pointerId === joystickPointer) resetJoystick(); });
-  }
 
   select('title').textContent = show.manifest.title;
   select('credit').textContent = show.manifest.credit;
   seek.max = String(end);
-  showEntry('准备入场', '允许相机后，对准 A4 识别图。', '进入演出');
+  showEntry('准备入场', '允许相机后，对准 A4 识别图。入场后可转动手机或拖动屏幕调整视角。', '进入演出');
   theater.dataset.admission = 'entry';
   canvas.hidden = false;
   setStatus('entry', '等待入场');
+  const debugCamera = new URLSearchParams(location.search).get('cameraDebug') === '1';
+  const point = new Vector3();
   requestAnimationFrame(render);
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-    void navigator.serviceWorker.register(new URL('sw.js', document.baseURI)).catch(() => {});
+    void navigator.serviceWorker.register(new URL('sw.js', document.baseURI), { updateViaCache: 'none' }).catch(() => {});
   }
 }
 
