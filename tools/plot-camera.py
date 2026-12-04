@@ -52,13 +52,22 @@ if browser.exists():
     acceleration = [0.0]
     angular = [0.0]
     previous_speed = [0.0, 0.0, 0.0]
+    previous_midpoint = 0.0
     for previous, current in zip(frames, frames[1:]):
         dt = max((current['now'] - previous['now']) / 1000, 0.001)
-        velocity = [(x - y) / dt for x, y in zip(current['position'], previous['position'])]
+        opening = previous['openingProgress'] < 1
+        if opening:
+            velocity = [(x - y) / dt for x, y in zip(current['position'], previous['position'])]
+            angular_rate = math.hypot(current['yaw'] - previous['yaw'], current['pitch'] - previous['pitch']) / dt
+        else:
+            velocity = current['velocity']
+            angular_rate = math.hypot(current['yawRate'], current['pitchRate'])
+        midpoint = (current['now'] - zero) / 1000 - (dt / 2 if opening else 0)
         speed.append(math.hypot(*velocity))
-        acceleration.append(math.dist(velocity, previous_speed) / dt)
-        angular.append(math.degrees(math.hypot(current['yaw'] - previous['yaw'], current['pitch'] - previous['pitch'])) / dt)
+        acceleration.append(math.dist(velocity, previous_speed) / max(0.001, midpoint - previous_midpoint))
+        angular.append(math.degrees(angular_rate))
         previous_speed = velocity
+        previous_midpoint = midpoint
     figure, axes = plt.subplots(4, 1, figsize=(13, 9), sharex=True, layout='constrained')
     for position, axis in enumerate('XYZ'):
         axes[0].plot(times, [frame['position'][position] for frame in frames], label=axis, linewidth=1)

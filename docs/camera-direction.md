@@ -27,5 +27,6 @@ MindAR 报告相机坐标下的空间锚点。首次识别的图像位置提供�
 
 - `npm test`、`npm run build:concert` 及 `SEKAI_FULL_PLAYBACK=1 npm run test:browser`。Windows Chromium 使用真实 GLB 和音轨，将原识别图送入 MindAR。触控回归用位置、视角、角速度和焦距断言，覆盖移动中转向、缩放中选人、快速换人、双击选人、横竖屏、丢图再识别和原速整曲播放。
 - `node --experimental-strip-types tools/check-camera.mjs` 以 60 Hz 测量五人完整机位，导出位置、速度、加速度、角速度、构图参考点及动作峰值。对同一组复合操作以 20、30、60 和 90 FPS 运行，与 120 FPS 的最大位移差约 1.9 mm。
-- Chrome SwiftShader 回归中，播放阶段帧间隔中位数 34.7 ms，95 分位 55.5 ms。主线程采样、摄像机更新和渲染提交合计的 95 分位为 2.9 ms。预热后的开场采样最大帧间隔为 62.5 ms，旧候选在首个开场渲染后曾出现约 993 ms 的间隔。这些数据来自 Windows 自动化环境，微信真机性能由实际测试确认。
+- Windows Chrome SwiftShader 验证中，播放阶段帧间隔中位数为 34.7 ms。两次回归的 95 分位分别为 55.5 ms 和 90.4 ms，后一次与录屏编码并行。主线程采样、镜头更新和渲染提交合计的 95 分位分别为 2.9 ms 和 2.7 ms。预热前首次开场曾出现约 993 ms 的间隔，预热后两次最大帧间隔为 62.5 ms 和 118.1 ms。最终记录中，约 10.6° 的单次视线调整从开始转动到角速度低于 0.012 rad/s 用时约 361 ms。微信真机帧率及触摸延迟待实测。
+- 使用同一本机回环地址先访问旧构建，再切入候选构建，验证旧的 Service Worker 缓存被清除并重新缓存识别图。注入方向事件验证「随手机」启停。手机姿态关闭后，验证带位置偏移的标记重识别能够保持观演位置及方向，音频继续推进。
 - 可设 `SEKAI_CAMERA_TRACE` 将浏览器逐帧镜头记录导出，或在调试页面使用 `?cameraDebug=1` 监听 `sekai-camera-frame`。运行 `python tools/plot-camera.py` 生成曲线图。`node tools/record-camera-comparison.mjs` 使用前后两份构建录制同一段实际演出，依赖 Chromium 和 FFmpeg。曲线、JSON、录屏和资源位于本地 `artifacts/camera-direction/`。

@@ -244,4 +244,3 @@ export class CameraDirector {
       fov: this.camera.fov, focus: this.focusIndex, automatic: this.intent !== 'free' };
   }
 }
-
