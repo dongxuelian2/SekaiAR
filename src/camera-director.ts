@@ -219,9 +219,17 @@ export class CameraDirector {
   }
 
   private apply() {
-    this.camera.position.copy(this.position);
-    this.camera.rotation.set(this.pitch.value, -this.yaw.value, 0, 'YXZ');
-    const fov = 2 * Math.atan(this.baseTangent / Math.exp(this.zoom.value)) / radians;
+    // Evaluate between simulation ticks so irregular display intervals do not repeat or skip poses.
+    const remainder = Math.max(0, this.accumulated);
+    this.camera.position.copy(this.position).addScaledVector(this.velocity, remainder);
+    this.camera.position.x = clamp(this.camera.position.x, this.home.x - this.halfWidth, this.home.x + this.halfWidth);
+    // The opening can start over the stage, above the audience movement boundary.
+    if (this.position.y <= this.eye) this.camera.position.z = clamp(this.camera.position.z, this.front, this.far);
+    const yaw = this.yaw.value + this.yaw.velocity * remainder;
+    const pitch = this.pitch.value + this.pitch.velocity * remainder;
+    this.camera.rotation.set(pitch, -yaw, 0, 'YXZ');
+    const zoom = this.zoom.value + this.zoom.velocity * remainder;
+    const fov = 2 * Math.atan(this.baseTangent / Math.exp(zoom)) / radians;
     if (fov !== this.camera.fov || this.camera.aspect !== this.aspect) {
       this.camera.fov = fov;
       this.camera.aspect = this.aspect;
@@ -231,8 +239,9 @@ export class CameraDirector {
   }
 
   snapshot() {
-    return { position: this.position.toArray(), velocity: this.velocity.toArray(), yaw: this.yaw.value,
-      pitch: this.pitch.value, yawRate: this.yaw.velocity, pitchRate: this.pitch.velocity,
+    return { position: this.camera.position.toArray(), velocity: this.velocity.toArray(), yaw: -this.camera.rotation.y,
+      pitch: this.camera.rotation.x, yawRate: this.yaw.velocity, pitchRate: this.pitch.velocity,
       fov: this.camera.fov, focus: this.focusIndex, automatic: this.intent !== 'free' };
   }
 }
+
